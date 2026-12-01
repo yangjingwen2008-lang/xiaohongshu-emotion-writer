@@ -5,13 +5,24 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-339933)
 
-潮湿雨季是面向小红书女性情感随笔作者的 Windows 本地写作工作台。从一个主题和一种情绪起笔，挑选方案、补充细节，再编辑成篇。工作台会保留草稿和版本，也可以用来做封面、导出发布包和复盘。
+潮湿雨季是为小红书女性情感随笔作者做的 **Windows 本地写作工作台**。从一个主题和一种情绪起笔，选定写作方向，补上真实细节，再编辑成篇。草稿、版本、封面和发布后的复盘都在同一个工作台里。
 
-文章和版本主要留在本机。需要模型的步骤使用你选择的写作服务，支持 DeepSeek、OpenAI 和中国大陆版通义千问。Tavily 提供有限的公开网页搜索。所有文章由你审阅、导出并手动发布。
+给不同写法建立独立的风格档案。切换档案时，作品、写作边界、训练记录和复盘随之切换。你可以导入参考文章或截图，校对提取出的文字，再决定把哪些写法加入当前档案。
 
-A local Windows AI writing assistant for Xiaohongshu (RED) creators, focused on women's personal and emotional essays, with guided drafting, human editing, style learning, quality checks, image generation, and local export.
+[下载当前源码](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/archive/refs/heads/main.zip) · [界面预览](#界面预览) · [安装与启动](#安装与启动) · [实操运营截图](#实操运营截图)
 
-[下载当前源码](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/archive/refs/heads/main.zip) · [工作台预览](#工作台预览) · [实操截图](#实操运营截图) · [安装启动](#安装与启动) · [完整文档](docs/完整使用说明.md)
+## 界面预览
+
+**工作台**可直接开始写作、打开待审核稿件或切换风格档案。以下界面使用演示数据。
+
+![新版工作台，右侧是暖米白色的草稿与待审核区域](docs/images/readme-workbench.png)
+
+| 风格档案 | 文章训练 | 图片识别 |
+| --- | --- | --- |
+| [![档案规则与写作边界](docs/images/readme-style.png)](docs/images/readme-style.png) | [![导入文章后的正文校对界面](docs/images/readme-training.png)](docs/images/readme-training.png) | [![图片识别工具配置界面](docs/images/readme-ocr.png)](docs/images/readme-ocr.png) |
+| 查看档案规则、写作边界和版本历史。 | 多选 Word、文本、PDF 或图片，解析后在正文框直接编辑。 | 选择 Windows 本地 OCR、PaddleOCR、OpenAI 兼容视觉模型或 Claude 视觉模型，用内置样图测试识别。 |
+
+[查看手机工作台](docs/images/readme-mobile.png)
 
 ## 实操运营截图
 
@@ -22,14 +33,6 @@ A local Windows AI writing assistant for Xiaohongshu (RED) creators, focused on 
   <a href="docs/images/operations/note-enfj.png"><img src="docs/images/operations/note-enfj.png" width="240" alt="实操运营账号截图二"></a>
   <a href="docs/images/operations/note-infp-intp.jpg"><img src="docs/images/operations/note-infp-intp.jpg" width="240" alt="实操运营账号截图三"></a>
 </p>
-
-## 工作台预览
-
-首次打开会看到可跳过的配置引导和欢迎动画。工作台首屏可以写下新念头，也可以接着写已有草稿。
-
-![新版桌面工作台，空白演示环境](docs/images/ui-v3-desktop.png)
-
-[查看手机布局](docs/images/ui-v3-mobile.png)
 
 ## 能做什么
 
@@ -42,7 +45,9 @@ A local Windows AI writing assistant for Xiaohongshu (RED) creators, focused on 
 | 准备发布 | 描述生成图片、候选图选用、三种封面模板、裁剪、PNG 封面、TXT / Markdown / 手机复制页 |
 | 发布后回看 | 手动记录链接，第 1 / 3 / 7 天数据、确认式复盘、评论回复建议 |
 
-工作台顶栏可新建、切换命名风格档案。已有文章与训练记录位于「默认风格」，每个新档案分别保存草稿、训练、写作边界、热点与复盘。进入「风格训练 → 写作边界」调整当前档案的规则。「设置 → 使用说明书」可按按钮名搜索操作说明。
+**文章训练**支持 DOC（Word 97–2003）、DOCX、TXT、Markdown、PDF、PNG 和 JPG/JPEG。文字 PDF 直接提取正文，扫描页和截图使用你选定的识别工具。确认风格提案后，提取出的写法才会保存到当前档案。
+
+**写作与发布**支持 DeepSeek、OpenAI 和中国大陆版通义千问。文章由你审阅、导出并手动发布。遇到不熟悉的按钮，可以在「设置 → 使用说明书」按名称搜索。
 
 ## 安装与启动
 
@@ -142,7 +147,7 @@ xiaohongshu-emotion-writer/
 └── README.md
 ```
 
-v0.2.0 通过 132 项后端测试和 37 项前端测试。桌面及手机的欢迎动画、按钮反馈和字体加载见 [新版界面验收记录](docs/UI_V3_QA.md)。真实 DeepSeek、Tavily、Windows OCR 和导出流程的实测见下方报告。
+前端构建和后端测试可在 [GitHub Actions](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/actions/workflows/checks.yml) 查看。
 
 ## 文档与开发
 
