@@ -16,6 +16,13 @@ def new_id() -> str:
     return str(uuid4())
 
 
+class StyleArchive(Base):
+    __tablename__ = "style_archives"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(60, collation="NOCASE"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AppSetting(Base):
     __tablename__ = "app_settings"
     key: Mapped[str] = mapped_column(String(120), primary_key=True)

@@ -32,6 +32,6 @@ export function request<T>(path: string, options?: RequestInit): Promise<T> {
   return send<T>(path, { ...options, headers })
 }
 
-export function uploadRequest<T>(path: string, body: FormData): Promise<T> {
-  return send<T>(path, { method: 'POST', body })
+export function uploadRequest<T>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
+  return send<T>(path, { method: 'POST', body, signal })
 }

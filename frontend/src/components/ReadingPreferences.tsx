@@ -11,8 +11,7 @@ export function ReadingPreferences({ preview = true }: { preview?: boolean }) {
       <label>文章宽度<select value={prefs.width} onChange={(e) => change('width', e.target.value as Preferences['width'])}><option value="standard">标准</option><option value="wide">宽幅</option></select></label>
       <label>编辑纸色<select value={prefs.paper} onChange={(e) => change('paper', e.target.value as Preferences['paper'])}><option value="white">素白</option><option value="warm">暖纸</option><option value="night">夜读</option></select></label>
     </div>
-    {preview && <div className="prose-preview paper-surface" data-paper={prefs.paper} style={paperStyle(prefs)}><small>排版预览 · 仅影响显示</small><p>雨停以后，我把窗户推开了一点。街上的声音慢慢进来，刚才没有写完的话，也终于有了下一句。</p></div>}
+    {preview && <div role="group" aria-label="排版预览" className="prose-preview paper-surface" data-paper={prefs.paper} style={paperStyle(prefs)}><p>雨停以后，我把窗户推开了一点。街上的声音慢慢进来，刚才没有写完的话，也终于有了下一句。</p></div>}
     <button type="button" className="text-button" onClick={() => setPrefs((p) => ({ ...p, font: defaults.font, fontSize: defaults.fontSize, lineHeight: defaults.lineHeight, width: defaults.width, paper: defaults.paper }))}>恢复默认排版</button>
-    <p className="form-note">偏好保存在当前浏览器；文章正文与导出内容保持原样。</p>
   </div>
 }

@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol
 
 from PIL import Image, UnidentifiedImageError
@@ -38,6 +39,10 @@ class OcrResult:
     provider: str
     metadata: dict
 
+    @property
+    def page_text(self) -> str:
+        return "\n".join(self.lines) or self.text
+
 
 class OCRProvider(Protocol):
     name: str
@@ -58,7 +63,7 @@ def validate_image(data: bytes) -> ValidatedImage:
         with Image.open(BytesIO(data)) as image:
             image_format = image.format or ""
             width, height = image.size
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
         raise OcrError("文件不是有效的 PNG 或 JPEG 图片") from exc
     if image_format not in SUPPORTED_FORMATS:
         raise OcrError("仅支持 PNG 或 JPEG 截图")
@@ -141,8 +146,12 @@ class WindowsOCRProvider:
         return OcrResult(text=text, lines=lines, provider=self.name, metadata={"language": self.language, "local_only": True})
 
 
-def build_ocr_provider() -> OCRProvider:
-    return WindowsOCRProvider()
+def recognize_bytes(provider: OCRProvider, data: bytes, suffix: str) -> OcrResult:
+    # WinRT needs a closed, named file. Use a private directory per import on every OS.
+    with TemporaryDirectory(prefix="chaoshi-ocr-") as directory:
+        image_path = Path(directory) / f"page{suffix}"
+        image_path.write_bytes(data)
+        return provider.recognize(image_path)
 
 
 def _metric_number(value: str, *, ratio: bool = False) -> int | float:

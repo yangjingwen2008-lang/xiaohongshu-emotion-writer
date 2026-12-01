@@ -1,5 +1,6 @@
 from collections.abc import Generator
 
+from fastapi import HTTPException
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -14,14 +15,6 @@ class Base(DeclarativeBase):
     pass
 
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    future=True,
-)
-
-
-@event.listens_for(engine, "connect")
 def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
@@ -29,9 +22,25 @@ def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
+def sqlite_engine(url: str):
+    result = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
+    event.listen(result, "connect", _set_sqlite_pragmas)
+    return result
+
+
+engine = sqlite_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, class_=Session, expire_on_commit=False)
 
 
-def get_db() -> Generator[Session, None, None]:
-    with SessionLocal() as session:
+def get_db(archive: str = "default") -> Generator[Session, None, None]:
+    if archive == "default":
+        with SessionLocal() as session:
+            yield session
+        return
+    from .archives import archive_session, UnknownArchive
+    try:
+        session = archive_session(archive)
+    except UnknownArchive as exc:
+        raise HTTPException(status_code=404, detail="找不到这个风格档案") from exc
+    with session:
         yield session

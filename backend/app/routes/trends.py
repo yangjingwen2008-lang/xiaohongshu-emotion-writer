@@ -90,25 +90,25 @@ def create_content_from_trend(
 
 
 @router.get("/trends/schedule/status")
-def get_trend_schedule_status() -> dict:
-    return schedule_status()
+def get_trend_schedule_status(db: Session = Depends(get_db)) -> dict:
+    return schedule_status(db.info.get("archive", "default"))
 
 
 @router.post("/trends/schedule/install")
-def install_trend_schedule(payload: ConfirmationRequest) -> dict:
+def install_trend_schedule(payload: ConfirmationRequest, db: Session = Depends(get_db)) -> dict:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要确认后才能创建 Windows 计划任务")
     try:
-        return install_schedule()
+        return install_schedule(db.info.get("archive", "default"))
     except TrendSchedulerError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.post("/trends/schedule/uninstall")
-def uninstall_trend_schedule(payload: ConfirmationRequest) -> dict:
+def uninstall_trend_schedule(payload: ConfirmationRequest, db: Session = Depends(get_db)) -> dict:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要确认后才能删除 Windows 计划任务")
     try:
-        return uninstall_schedule()
+        return uninstall_schedule(db.info.get("archive", "default"))
     except TrendSchedulerError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

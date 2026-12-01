@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, X, FileText, ArrowUpRight } from 'lucide-react'
+import { Search, X, FileText, ArrowUpRight, LayoutDashboard } from 'lucide-react'
 import type { Content } from '../types'
 
 export function QuickOpen({ contents, onClose, onOpen, navigate }: { contents: Content[]; onClose: () => void; onOpen: (id: string) => void; navigate: (page: string) => void }) {
@@ -10,8 +10,8 @@ export function QuickOpen({ contents, onClose, onOpen, navigate }: { contents: C
   const needle = query.trim().toLocaleLowerCase()
   const pages = [['home', '工作台'], ['drafts', '内容库'], ['style', '风格训练'], ['analytics', '复盘'], ['settings', '设置']]
   const results = [
-    ...pages.filter(([, name]) => !needle || name.includes(needle)).map(([id, title]) => ({ id: `page-${id}`, title, detail: '页面', run: () => navigate(id) })),
-    ...contents.filter((c) => !needle || `${c.title ?? ''} ${c.theme} ${c.emotion}`.toLocaleLowerCase().includes(needle)).slice(0, 30).map((c) => ({ id: c.id, title: c.title || c.theme, detail: c.emotion, run: () => onOpen(c.id) })),
+    ...pages.filter(([, name]) => !needle || name.includes(needle)).map(([id, title]) => ({ id: `page-${id}`, title, icon: LayoutDashboard, run: () => navigate(id) })),
+    ...contents.filter((c) => !needle || `${c.title ?? ''} ${c.theme} ${c.emotion}`.toLocaleLowerCase().includes(needle)).slice(0, 30).map((c) => ({ id: c.id, title: c.title || c.theme, icon: FileText, run: () => onOpen(c.id) })),
   ]
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -30,8 +30,7 @@ export function QuickOpen({ contents, onClose, onOpen, navigate }: { contents: C
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndex((old) => Math.max(0, Math.min(results.length - 1, old + (e.key === 'ArrowDown' ? 1 : -1)))) }
       if (e.key === 'Enter') { e.preventDefault(); choose(index) }
     }} role="combobox" aria-autocomplete="list" aria-controls="quick-results" aria-expanded="true" aria-activedescendant={results[index] ? `quick-result-${index}` : undefined} /></label>
-    <div id="quick-results" role="listbox" aria-label="跳转结果" className="quick-results">{results.map((result, i) => <button role="option" aria-selected={i === index} id={`quick-result-${i}`} className={i === index ? 'selected' : ''} key={result.id} onClick={() => choose(i)}><FileText size={16} /><span><strong>{result.title}</strong><small>{result.detail}</small></span><ArrowUpRight size={16} /></button>)}</div>
+    <div id="quick-results" role="listbox" aria-label="跳转结果" className="quick-results">{results.map((result, i) => <button role="option" aria-selected={i === index} id={`quick-result-${i}`} className={i === index ? 'selected' : ''} key={result.id} onClick={() => choose(i)}><result.icon size={16} /><strong>{result.title}</strong><ArrowUpRight size={16} /></button>)}</div>
     {!results.length && <p className="quick-empty">没有找到相关页面或文章，试试更短的关键词。</p>}
-    <footer>↑ ↓ 选择 · Enter 打开 · Esc 关闭</footer>
   </dialog>
 }

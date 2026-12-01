@@ -25,6 +25,7 @@ export type Content = {
 }
 
 export type WritingPreset = { id: string; label: string; model: string; configured: boolean }
+export type StyleArchive = { id: string; name: string }
 
 export type SetupStatus = {
   deepseek_configured: boolean
@@ -74,6 +75,9 @@ export type ManualTrendSource = { id: string; source_type: string; label: string
 export type TrendSchedule = { supported: boolean; installed: boolean; times: string[]; missed_run_policy?: string }
 
 export type OcrStatus = { available: boolean; provider: string; local_only: boolean; languages: string[]; reason?: string; retention: string }
+export type OcrMode = 'windows' | 'paddle' | 'openai' | 'anthropic'
+export type OcrProfile = { mode: OcrMode; base_url: string; model: string; key_configured: boolean }
+export type OcrSetup = OcrProfile & { profiles?: Partial<Record<OcrMode, OcrProfile>>; configuration_error?: string }
 
 export type OcrRun = {
   id: string; purpose: string; status: string; provider: string; original_filename: string; media_type: string
@@ -154,8 +158,8 @@ export type StyleProfile = {
     core_rules?: string[]
     manual_preferences?: string[]
     manual_avoid_patterns?: string[]
-    confirmed_training?: Array<Record<string, any>>
-    confirmed_diff_memory?: Array<Record<string, any>>
+    confirmed_training?: Array<Partial<Pick<StyleProposal['analysis'], 'preferred_patterns' | 'avoid_patterns' | 'imagery_tendencies' | 'rhythm_summary' | 'ending_summary'>>>
+    confirmed_diff_memory?: Array<{ rule_text: string }>
   }
   change_type: string
   source_version?: number

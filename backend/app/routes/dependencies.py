@@ -4,11 +4,17 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..providers import LLMProvider, ProviderError, build_llm_provider
-from ..ocr import OCRProvider, OcrError, build_ocr_provider
+from pydantic import ValidationError
+from ..ocr import OCRProvider, OcrError
+from ..ocr_service import configured_key, make_ocr_provider, ocr_configuration
 
 
-def get_ocr_provider() -> OCRProvider:
-    return build_ocr_provider()
+def get_ocr_provider(db: Session = Depends(get_db)) -> OCRProvider:
+    try:
+        config = ocr_configuration(db)
+        return make_ocr_provider(config, configured_key(db, config))
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail="图片识别配置无效，请在设置中重新保存。") from exc
 
 
 def get_analytics_llm_provider(db: Session = Depends(get_db)) -> LLMProvider:

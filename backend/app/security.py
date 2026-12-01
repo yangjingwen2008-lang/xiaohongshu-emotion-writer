@@ -24,21 +24,24 @@ class SecretStoreError(RuntimeError):
 
 @dataclass
 class SecretStore:
-    def get(self, provider: str) -> str | None:
-        username = SECRET_NAMES[provider]
+    def read_credential(self, username: str) -> str | None:
         try:
-            value = keyring.get_password(SERVICE_NAME, username)
+            return keyring.get_password(SERVICE_NAME, username)
         except KeyringError:
-            value = None
-        if value:
-            return value
-        return getattr(settings, username, None)
+            return None
 
-    def set(self, provider: str, value: str) -> None:
+    def write_credential(self, username: str, value: str) -> None:
         try:
-            keyring.set_password(SERVICE_NAME, SECRET_NAMES[provider], value)
+            keyring.set_password(SERVICE_NAME, username, value)
         except KeyringError as exc:
             raise SecretStoreError("Windows 凭据管理器不可用，请改用项目根目录 .env。") from exc
+
+    def get(self, provider: str) -> str | None:
+        username = SECRET_NAMES[provider]
+        return self.read_credential(username) or getattr(settings, username, None)
+
+    def set(self, provider: str, value: str) -> None:
+        self.write_credential(SECRET_NAMES[provider], value)
 
 
 class RedactingFilter(logging.Filter):

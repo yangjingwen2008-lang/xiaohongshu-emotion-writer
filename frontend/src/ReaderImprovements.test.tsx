@@ -5,6 +5,7 @@ import { ReadingPreferences } from './components/ReadingPreferences'
 import { SetupPage } from './pages/SetupPage'
 import { QuickOpen } from './components/QuickOpen'
 import { RichEditor } from './components/RichEditor'
+import { UserManual } from './components/UserManual'
 import { defaults, normalizePreferences, preferenceKey } from './lib/preferences'
 import { markdownDocument } from './lib/editor-export'
 import type { Content } from './types'
@@ -21,6 +22,22 @@ const contents: Content[] = [
 ]
 function library() { const open = vi.fn(); render(<ContentLibrary contents={contents} onOpen={open} goHome={vi.fn()} />); return open }
 
+it('finds actual control names in the settings manual and explains each result', () => {
+  render(<UserManual />)
+  const search = screen.getByRole('textbox', { name: '搜索说明' })
+  for (const [label, explanation] of [
+    ['保存名称', '重命名只修改本档案名称'],
+    ['用当前来源重新运行质量门禁', '已经保存的补充资料'],
+    ['确认 OCR 并保存独立快照', '修正识别文字与指标'],
+    ['查看与回滚注册版本', '打开插件的注册历史'],
+    ['退出专注模式', '按 Esc 也可退出'],
+    ['二级标题', '光标所在段落设为二级标题'],
+  ]) {
+    fireEvent.change(search, { target: { value: label } })
+    expect(screen.getByText(explanation, { exact: false, selector: 'dd' })).toBeVisible()
+  }
+})
+
 it('combines status, emotion, whitespace-trimmed search and resets the filters', () => {
   library()
   fireEvent.change(screen.getByRole('textbox', { name: '搜索内容' }), { target: { value: '  城市  ' } })
@@ -36,6 +53,12 @@ it('sorts articles, remembers grid and favorites, and keeps favorite actions sep
   expect(screen.getAllByRole('button', { name: /^打开文章/ })[0]).toHaveAccessibleName('打开文章：下班以后')
   fireEvent.change(screen.getByLabelText('排序'), { target: { value: 'oldest' } })
   expect(screen.getAllByRole('button', { name: /^打开文章/ })[0]).toHaveAccessibleName('打开文章：雨停之前')
+  const info = screen.getByRole('button', { name: '文章信息：雨停之前（草稿）' })
+  expect(info).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(info)
+  expect(screen.getByText('人工编辑')).toBeVisible()
+  fireEvent.click(info)
+  expect(screen.getByText('人工编辑')).not.toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '收藏：雨停之前' }))
   expect(open).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '卡片视图' }))

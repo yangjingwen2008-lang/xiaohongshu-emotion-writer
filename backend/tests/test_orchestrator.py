@@ -207,7 +207,7 @@ async def test_draft_generation_normalizes_common_model_list_shapes():
 
         draft = await orchestrator.generate_draft(content.id)
 
-        assert draft.prompt_version == "2.3.0"
+        assert draft.prompt_version == "2.4.0"
         assert draft.payload["alternate_titles"] == ["我绕开那条街", "城市比我更晚忘记"]
         assert draft.payload["core_tags"] == ["情感随笔", "女性成长"]
         assert draft.payload["cultural_references"] == [{"text": "伍尔夫《一间自己的房间》"}]

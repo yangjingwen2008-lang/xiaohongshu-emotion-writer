@@ -52,7 +52,6 @@ export function WelcomeScene({ onEnter, automatic = false, brandOnly = false, ti
           <span className="welcome-letter" style={{ '--letter-delay': `${400 + index * 150}ms` } as CSSProperties}>{character}</span>
         </span>)}
       </h1>
-      <p className="welcome-caption">{brandOnly ? '情感随笔工作台' : '把今天留在纸上'}</p>
       {!brandOnly && <div className="welcome-actions">
         <button className="primary welcome-enter" disabled={leaving} onClick={enter}>进入工作台<ArrowRight size={16} /></button>
         <button className="welcome-replay" disabled={leaving} onClick={() => setReplay(value => value + 1)}><RotateCcw size={14} />重播动画</button>

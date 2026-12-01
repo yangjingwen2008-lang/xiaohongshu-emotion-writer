@@ -2,13 +2,13 @@ import argparse
 import asyncio
 import logging
 
-from .database import SessionLocal
+from .archives import archive_session
 from .logging_config import configure_logging
 from .trends import TrendError, TrendService
 
 
-async def run(trigger: str) -> int:
-    with SessionLocal() as db:
+async def run(trigger: str, archive: str = "default") -> int:
+    with archive_session(archive) as db:
         try:
             result = await TrendService(db).refresh(trigger=trigger)
         except TrendError as exc:
@@ -28,9 +28,10 @@ async def run(trigger: str) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trigger", choices=["manual", "scheduled"], default="scheduled")
+    parser.add_argument("--archive", default="default")
     args = parser.parse_args()
     configure_logging()
-    raise SystemExit(asyncio.run(run(args.trigger)))
+    raise SystemExit(asyncio.run(run(args.trigger, args.archive)))
 
 
 if __name__ == "__main__":

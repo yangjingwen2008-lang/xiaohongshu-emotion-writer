@@ -36,9 +36,9 @@ async def analyze_style(
     llm: LLMProvider | None = None,
 ) -> StyleTrainingProposal:
     prompt = get_prompt("style_trainer")
-    provider = llm or build_llm_provider(db)
     constitution_version, constitution = current_constitution_payload(db)
     try:
+        provider = llm or build_llm_provider(db)
         result = await provider.generate_json(
             system_prompt=prompt.system_prompt,
             user_prompt=json.dumps(

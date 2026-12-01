@@ -1,3 +1,4 @@
+import { useArchive } from '../lib/archive'
 import { useEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Bold, Quote, Save, Heading2, Undo2, Redo2, Copy, Download, Maximize2, Minimize2, SlidersHorizontal, List } from 'lucide-react'
@@ -10,6 +11,7 @@ import { markdownDocument } from '../lib/editor-export'
 
 type Recovery = { title: string; html: string; savedAt: string }
 export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { title: string; html: string; onSave: (title: string, bodyHtml: string, bodyText: string) => Promise<void>; contentId?: string; onDirtyChange?: (dirty: boolean) => void }) {
+  const { storageKey } = useArchive()
   const [draftTitle, setDraftTitle] = useState(title)
   const titleRef = useRef(title)
   const baseline = useRef({ title, html })
@@ -24,7 +26,7 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
   const [count, setCount] = useState(0)
   const [, updateToolbar] = useState(0)
   const [prefs] = usePreferences()
-  const recoveryKey = contentId ? `chaoshi-yuji.recovery.${contentId}` : ''
+  const recoveryKey = contentId ? storageKey(`chaoshi-yuji.recovery.${contentId}`) : ''
   const [recovery, setRecovery] = useState<Recovery | null>(() => {
     try {
       const value = JSON.parse(localStorage.getItem(recoveryKey) || 'null')
@@ -107,7 +109,7 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
     const url = URL.createObjectURL(new Blob([markdownDocument(titleRef.current, editor.getJSON())], { type: 'text/markdown;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = `${Array.from(titleRef.current || '随笔').map((char) => char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char) ? '_' : char).join('').slice(0, 80)}.md`
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-    setFeedback('已导出当前文稿 Markdown，未自动提交审核。')
+    setFeedback('已导出当前文稿 Markdown。')
   }
   function restore() {
     if (!editor || !recovery) return
@@ -134,7 +136,7 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
       </div>
     </div>
     {showAppearance && <div className="editor-appearance"><ReadingPreferences preview={false} /></div>}
-    {recovery && <div className="recovery-notice" role="status"><p>发现这篇文章未保存的临时修改。恢复后可以核对，再另存为新版本。</p><button className="ghost" onClick={restore}>恢复临时修改</button><button className="text-button" onClick={() => { removeRecovery(); setRecovery(null); setFeedback('已保留服务器上的版本。') }}>使用已保存版本</button></div>}
+    {recovery && <div className="recovery-notice" role="status"><p>发现未保存的临时修改。</p><button className="ghost" onClick={restore}>恢复临时修改</button><button className="text-button" onClick={() => { removeRecovery(); setRecovery(null); setFeedback('已保留服务器上的版本。') }}>使用已保存版本</button></div>}
     {feedback && <p className="message editor-feedback" role="status">{feedback}</p>}
     <input aria-label="文章标题" disabled={saving || !!recovery} className="editor-title" value={draftTitle} onChange={(e) => { titleRef.current = e.target.value; setDraftTitle(e.target.value); if (editor) track(editor.getHTML(), editor.getText()) }} />
     <EditorContent editor={editor} className="editor-content" />

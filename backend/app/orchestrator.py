@@ -19,6 +19,7 @@ from .memory_retrieval import (
     index_version,
     ngram_similarity,
     search_versions,
+    writing_style_rules,
 )
 from .models import Artifact, Content, ContentVersion, WorkflowRun, WorkflowStep
 from .prompt_registry import PromptSpec, get_prompt
@@ -294,6 +295,7 @@ class WorkflowOrchestrator:
                 "theme": content.theme,
                 "emotion": content.emotion,
                 "extra_requirements": content.extra_requirements,
+                "style_memory_used": writing_style_rules(current_profile(self.db)),
                 "editorial_constitution": {
                     "version": constitution_version,
                     "sections": constitution,
@@ -338,7 +340,10 @@ class WorkflowOrchestrator:
             content=content,
             step_id="detail_enrichment",
             prompt=prompt,
-            user_payload={"selected_plan": selected.payload},
+            user_payload={
+                "selected_plan": selected.payload,
+                "style_memory_used": writing_style_rules(current_profile(self.db)),
+            },
             output_model=DetailQuestion,
             artifact_type="DetailQuestion",
             source_ids=[selected.id],

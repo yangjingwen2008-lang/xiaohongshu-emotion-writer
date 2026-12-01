@@ -1,5 +1,6 @@
 import re
 from collections.abc import Iterable
+from itertools import zip_longest
 from typing import Any
 
 from sqlalchemy import select, text
@@ -167,7 +168,7 @@ def build_memory_fingerprint(db: Session, content: Content, body_text: str) -> d
     }
 
 
-def _style_rules(profile: StyleProfileVersion | None) -> list[str]:
+def writing_style_rules(profile: StyleProfileVersion | None) -> list[str]:
     if not profile:
         return []
     rules = profile.rules or {}
@@ -181,10 +182,25 @@ def _style_rules(profile: StyleProfileVersion | None) -> list[str]:
         *(f"避免：{item}" for item in (rules.get("manual_avoid_patterns") or [])),
         *(rules.get("core_rules") or []),
     ]
-    for training in reversed(rules.get("confirmed_training") or []):
-        selected.extend(training.get("preferred_patterns") or [])
-        selected.extend(f"避免：{item}" for item in (training.get("avoid_patterns") or []))
-    return list(dict.fromkeys(selected))[:8]
+    # Reserve space for the trained voice even when the archive has many manual rules.
+    trained: dict[str, None] = {}
+    for sample in reversed(rules.get("confirmed_training") or []):
+        for key, label in (("rhythm_summary", "节奏"), ("ending_summary", "结尾")):
+            if sample.get(key):
+                trained[f"{label}：{sample[key]}"] = None
+        imagery = sample.get("imagery_tendencies") or []
+        if imagery:
+            trained["意象：" + "、".join(imagery[:3])] = None
+        for preferred, avoided in zip_longest(sample.get("preferred_patterns") or [], sample.get("avoid_patterns") or []):
+            if preferred:
+                trained[preferred] = None
+            if avoided:
+                trained[f"避免：{avoided}"] = None
+        if len(trained) >= 8:
+            break
+    explicit_rules = list(dict.fromkeys(selected))[:8]
+    training_rules = list(trained)[:8]
+    return list(dict.fromkeys(explicit_rules + training_rules))
 
 
 def confirmed_analytics_experiments(db: Session, limit: int = 3) -> list[dict[str, Any]]:
@@ -264,7 +280,7 @@ def generation_memory_report(db: Session, content: Content, profile: StyleProfil
     return {
         "retrieval_engine": FTS_ENGINE_NAME,
         "retrieval_scope": "仅检索本地历史版本的中文字符 n-gram、主题标签和结构指纹；未注入历史正文。复盘记忆只加载用户明确确认的最近 3 条可逆实验，不自动改风格档案",
-        "style_rules_used": _style_rules(profile),
+        "style_rules_used": writing_style_rules(profile),
         "avoid_history": avoid_history,
         "source_version_ids": [item["version_id"] for item in avoid_history],
         "confirmed_analytics_experiments": confirmed_analytics_experiments(db),

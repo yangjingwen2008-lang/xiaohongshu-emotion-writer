@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { LoaderCircle, RotateCcw, Save, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { LoaderCircle, RotateCcw, Save } from 'lucide-react'
 import type { ConstitutionSections, EditorialConstitution } from '../types'
-import { request } from '../lib/api'
+import { useArchive } from '../lib/archive'
 import { RuleDiff } from './RuleDiff'
 
 const constitutionSectionLabels: Array<[keyof ConstitutionSections, string]> = [
@@ -12,6 +12,7 @@ const constitutionSectionLabels: Array<[keyof ConstitutionSections, string]> = [
 ]
 
 export function EditorialConstitutionPanel() {
+  const { request } = useArchive()
   const [constitution, setConstitution] = useState<EditorialConstitution | null>(null)
   const [versions, setVersions] = useState<EditorialConstitution[]>([])
   const [fields, setFields] = useState<Record<keyof ConstitutionSections, string>>({ core_principles: '', title_structure_rules: '', ai_tone_prohibitions: '', evaluation_dimensions: '' })
@@ -21,7 +22,7 @@ export function EditorialConstitutionPanel() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const lines = (value: string) => value.split('\n').map((item) => item.trim()).filter(Boolean)
-  async function loadConstitution() {
+  const loadConstitution = useCallback(async () => {
     setError('')
     const [current, history] = await Promise.all([
       request<EditorialConstitution>('/editorial-constitution'),
@@ -29,8 +30,8 @@ export function EditorialConstitutionPanel() {
     ])
     setConstitution(current); setVersions(history)
     setFields(Object.fromEntries(Object.entries(current.sections).map(([key, value]) => [key, value.join('\n')])) as Record<keyof ConstitutionSections, string>)
-  }
-  useEffect(() => { void Promise.resolve().then(loadConstitution).catch((e) => setError((e as Error).message)) }, [])
+  }, [request])
+  useEffect(() => { void Promise.resolve().then(loadConstitution).catch((e) => setError((e as Error).message)) }, [loadConstitution])
   async function save(event: React.FormEvent) {
     event.preventDefault(); setBusy('save'); setError('')
     try {
@@ -52,18 +53,29 @@ export function EditorialConstitutionPanel() {
   if (!constitution && error) return <section className="constitution-panel" role="alert"><p>{error}</p><button className="ghost" onClick={() => loadConstitution().catch((e) => setError((e as Error).message))}>重新读取编辑宪法</button></section>
   if (!constitution) return <section className="constitution-panel"><div className="empty-note"><LoaderCircle className="spin" size={18} /><p>正在读取编辑宪法……</p></div></section>
   return <section className="constitution-panel">
-    <div className="panel-title"><span>编辑宪法</span><small>最高优先级 · 当前 V{constitution.version}</small></div>
-    <p className="constitution-note"><ShieldCheck size={16} />所有写作、审阅和风格学习都受它约束；只有勾选人工确认后才能创建新版本。</p>
+    <div className="panel-title"><span>编辑宪法</span><small>V{constitution.version}</small></div>
     {error && <div className="error-banner">{error}</div>}
     {!editing ? <>
       <div className="constitution-grid">{constitutionSectionLabels.map(([key, label]) => <div key={key}><h3>{label}</h3>{constitution.sections[key].map((rule) => <p key={rule}>{rule}</p>)}</div>)}</div>
-      <div className="profile-actions"><small>{constitution.change_note}</small><button className="ghost" onClick={() => { setConfirmed(false); setChangeNote(''); setFields(Object.fromEntries(Object.entries(constitution.sections).map(([key, value]) => [key, value.join('\n')])) as Record<keyof ConstitutionSections, string>); setEditing(true) }}>编辑宪法</button></div>
+      <div className="profile-actions"><button className="ghost" onClick={() => { setConfirmed(false); setChangeNote(''); setFields(Object.fromEntries(Object.entries(constitution.sections).map(([key, value]) => [key, value.join('\n')])) as Record<keyof ConstitutionSections, string>); setEditing(true) }}>编辑宪法</button></div>
     </> : <form className="constitution-editor" onSubmit={save}>
       {constitutionSectionLabels.map(([key, label]) => <label key={key}>{label}（每行一条）<textarea required value={fields[key]} onChange={(e) => setFields({ ...fields, [key]: e.target.value })} /></label>)}
-      <label>本次变更说明<input required minLength={2} maxLength={500} value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="说明为什么要修改这条最高优先级边界" /></label>
-      <label className="confirm-line"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />我确认这些修改将成为后续写作与审阅的最高优先级边界</label>
+      <label>本次变更说明<input required minLength={2} maxLength={500} value={changeNote} onChange={(e) => setChangeNote(e.target.value)} /></label>
+      <label className="confirm-line"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />确认更新写作边界</label>
       <div className="proposal-actions"><button type="button" className="ghost" onClick={() => setEditing(false)}>取消</button><button className="primary" disabled={!confirmed || !changeNote.trim() || !!busy}>{busy === 'save' ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />}确认并保存新版本</button></div>
     </form>}
-    <div className="constitution-history"><div className="panel-title"><span>版本历史</span><small>{versions.length} 个可恢复版本</small></div>{versions.map((item) => <div className="profile-version-row" key={`constitution-${item.version}`}><span>V{item.version}</span><strong>{item.version === 0 ? '文档初始版' : item.change_type === 'rollback' ? '恢复版本' : '人工修改'}</strong><small>{item.change_note}{item.created_at ? ` · ${new Date(item.created_at).toLocaleString('zh-CN')}` : ''}</small>{item.version !== constitution.version && <button className="ghost" disabled={!!busy} onClick={() => rollback(item.version)}>{busy === `rollback-${item.version}` ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}恢复到此版本</button>}{item.version !== constitution.version && <RuleDiff current={Object.fromEntries(constitutionSectionLabels.map(([key, label]) => [label, constitution.sections[key]]))} previous={Object.fromEntries(constitutionSectionLabels.map(([key, label]) => [label, item.sections[key]]))} />}</div>)}</div>
+    <div className="constitution-history"><div className="panel-title"><h2>版本历史</h2></div>
+      {versions.map((item) => <article className="profile-version-row" key={item.version}>
+        <span>V{item.version}</span>
+        <strong>{item.version === 0 ? '初始规则' : item.change_type === 'rollback' ? '恢复版本' : '人工修改'}</strong>
+        <details className="source-details record-details"><summary>版本详情</summary>
+          <p>{item.change_note}</p>
+          {item.created_at && <p><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('zh-CN')}</time></p>}
+          {item.source_version != null && <p>来源 V{item.source_version}</p>}
+          {item.version !== constitution.version && <RuleDiff current={Object.fromEntries(constitutionSectionLabels.map(([key, label]) => [label, constitution.sections[key]]))} previous={Object.fromEntries(constitutionSectionLabels.map(([key, label]) => [label, item.sections[key]]))} />}
+        </details>
+        {item.version !== constitution.version && <button className="ghost" disabled={!!busy} onClick={() => rollback(item.version)}>{busy === `rollback-${item.version}` ? <LoaderCircle className="spin" size={14} /> : <RotateCcw size={14} />}恢复到此版本</button>}
+      </article>)}
+    </div>
   </section>
 }

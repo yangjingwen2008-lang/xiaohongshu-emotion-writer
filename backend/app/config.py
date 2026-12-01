@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     image_model: str = ""
     image_api_key: str | None = None
     image_timeout_seconds: float = 180.0
+    ocr_mode: str = "windows"
+    ocr_base_url: str = ""
+    ocr_model: str = ""
+    ocr_api_key: str | None = None
     request_timeout_seconds: float = 90.0
     test_mode: bool = False
 

@@ -9,6 +9,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from .editorial_constitution import current_constitution_payload
+from .memory_retrieval import writing_style_rules
 from .models import (
     Content,
     ManualTrendSource,
@@ -28,6 +29,7 @@ from .providers import (
     record_usage,
 )
 from .schemas import TopicStrategyResult, TrendScoutResult
+from .style_training import current_profile
 
 
 class TrendError(RuntimeError):
@@ -303,6 +305,7 @@ class TrendService:
                 {
                     "trend_candidates": [item.model_dump(mode="json") for item in scout_candidates],
                     "editorial_constitution": {"version": constitution_version, "sections": constitution},
+                    "style_memory_used": writing_style_rules(current_profile(self.db)),
                     "rules": {
                         "candidate_range": "3-8，宁可减少，不得硬凑",
                         "private_angle_only": True,

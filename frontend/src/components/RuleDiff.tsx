@@ -10,7 +10,6 @@ export function RuleDiff({ current, previous }: { current: Rules; previous: Rule
 
   return <details className="rule-diff">
     <summary>与当前规则比较</summary>
-    <p className="form-note">对照此历史版本，以下为当前版本新增或移除的规则；恢复前请核对。</p>
     {changes.length ? changes.map((group) => <div key={group.key}>
       <strong>{group.key}</strong>
       {group.added.map((rule) => <p key={`add-${rule}`}><span className="diff-added">当前新增</span>{rule}</p>)}

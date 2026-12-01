@@ -11,7 +11,7 @@
 
 A local Windows AI writing assistant for Xiaohongshu (RED) creators, focused on women's personal and emotional essays, with guided drafting, human editing, style learning, quality checks, image generation, and local export.
 
-[下载 v0.2.0](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases/tag/v0.2.0) · [工作台预览](#工作台预览) · [实操截图](#实操运营截图) · [安装启动](#安装与启动) · [完整文档](docs/完整使用说明.md)
+[下载当前源码](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/archive/refs/heads/main.zip) · [工作台预览](#工作台预览) · [实操截图](#实操运营截图) · [安装启动](#安装与启动) · [完整文档](docs/完整使用说明.md)
 
 ## 实操运营截图
 
@@ -31,30 +31,24 @@ A local Windows AI writing assistant for Xiaohongshu (RED) creators, focused on 
 
 [查看手机布局](docs/images/ui-v3-mobile.png)
 
-## 主分支最新改进
-
-借鉴 [LLM Reader](https://github.com/maaoding/llm-reader) 的阅读与设置体验，主分支增加阅读外观设置、专注模式、内容库筛选和收藏、快速搜索、草稿恢复及未保存提醒。阅读偏好、收藏和临时草稿保存在当前浏览器中；文章版本仍由工作台保存。编辑器的 Markdown 下载是当前草稿的便捷导出，正式发布包仍需走原有审核和导出流程。
-
-以下 v0.2.0 发布包为此前版本；要使用上述改进，请克隆主分支并按安装步骤启动。
-
 ## 能做什么
 
 | 环节 | 能力 |
 | --- | --- |
-| 找到入口 | 手工主题、公开热点候选、截图本地 OCR |
+| 找到入口 | 手工主题、公开热点候选、截图文字识别 |
 | 写出初稿 | 三个方案 → 人工选择 → 一个细节 → 结构化初稿 |
-| 留下自己的风格 | 编辑宪法、风格训练、人工修改规律、版本比较与恢复 |
+| 留下自己的风格 | 导入 Word、文本、PDF 和图片训练风格，编辑写作边界、确认修改规律、比较和恢复版本 |
 | 修改和检查 | 富文本编辑、版本历史、风格 / AI 味 / 原创度 / 引用 / 风险检查 |
 | 准备发布 | 描述生成图片、候选图选用、三种封面模板、裁剪、PNG 封面、TXT / Markdown / 手机复制页 |
 | 发布后回看 | 手动记录链接，第 1 / 3 / 7 天数据、确认式复盘、评论回复建议 |
 
-仍然是单账号、女性情感短随笔工作台。可在“设置 → 写作边界”或“风格训练”修改既有规则；未增加多账号、自动发布或任意题材工作流。
+工作台顶栏可新建、切换命名风格档案。已有文章与训练记录位于「默认风格」，每个新档案分别保存草稿、训练、写作边界、热点与复盘。进入「风格训练 → 写作边界」调整当前档案的规则。「设置 → 使用说明书」可按按钮名搜索操作说明。
 
 ## 安装与启动
 
 运行环境：**Windows 10/11、Python 3.11+、Node.js 22.12+ 和 npm**。先在终端确认 `python --version`、`node --version`、`npm.cmd --version` 可用。首次安装需要联网。
 
-1. 从 [发布页](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases/tag/v0.2.0) 下载 `chaoshi-yuji-v0.2.0.zip` 并解压到可写目录。也可以用下方 Git 命令克隆。
+1. [下载当前源码](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/archive/refs/heads/main.zip) 并解压到可写目录，也可以用下方 Git 命令克隆。历史版本可在 [Releases](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases) 下载。
 2. 双击 **安装潮湿雨季.bat**，等待出现“安装完成”。
 3. 双击 **启动潮湿雨季.bat**，打开 `http://127.0.0.1:8765`。
 4. 首次打开浏览器时，按引导选择写作服务并填写 API Key，也可先跳过。在工作台的「设置 → 模型与连接」可以随时配置、切换和测试连接。需要公开搜索时，再到「检索服务与 DeepSeek 高级设置」配置 Tavily。
@@ -119,7 +113,7 @@ XR_PORT=8765
 - 建稿前的主题、情绪和补充要求暂存在当前浏览器。建稿后会清除暂存，也可以在表单中手动清除。
 - 文字生图只向配置的图像服务发送画面描述、模型和生成参数，不附带整篇文章或历史写作内容。
 - 原创度仅覆盖本地历史、人工补充资料和搜索服务可访问的公开摘要，不承诺“全网原创”。
-- OCR 依赖 Windows 本地识别能力；热点及评论截图确认或放弃后删除，复盘原图按用户选择保留。
+- 在「设置 → 图片识别」选择 Windows 本地 OCR、PaddleOCR、OpenAI 兼容或 Claude 视觉模型。可先用固定样图测试，再保存配置。使用远程服务时，截图和待识别的 PDF 扫描页会发送至所填接口。
 - 第三方插件当前仅支持清单评估和注册，不会下载执行候选代码。
 - 默认只监听本机。需要家庭网络访问时，先停止服务，再使用局域网启动脚本；不建议用于公网部署。
 - 工作台校验本机地址和浏览器来源，拦截其他网站发来的跨站请求；局域网模式仍应仅用于可信网络。

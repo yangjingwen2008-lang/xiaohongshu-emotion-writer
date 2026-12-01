@@ -47,11 +47,11 @@ export function WritingConnection({ status, onSaved, onboarding = false }: {
   return <form className="writing-connection" onSubmit={save} aria-busy={!!pending}>
     <label>写作服务<select value={provider} disabled={!!pending} onChange={(event) => {
       setProvider(event.target.value); setKey(''); setError(''); setMessage('')
-    }}>{presets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    }}>{presets.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.model}</option>)}</select></label>
     <label>API Key<input type="password" autoComplete="off" spellCheck={false} maxLength={512}
       disabled={!!pending} required={!preset.configured} value={key} onChange={(event) => { setKey(event.target.value); setMessage('') }}
       placeholder={preset.configured ? '已保存，留空沿用' : '粘贴所选服务的 API Key'} /></label>
-    <p className="connection-note">预设模型 {preset.model} · 密钥存放在本机</p>
+
     <div className="connection-actions">
       <ActionButton busy={pending === 'save'} busyLabel="正在保存…" success={message === '写作服务已保存。'} successLabel="已保存" icon={<ArrowRight size={16} />} disabled={!!pending || (!preset.configured && !key.trim())}>
         {onboarding ? '保存并继续' : '保存写作服务'}

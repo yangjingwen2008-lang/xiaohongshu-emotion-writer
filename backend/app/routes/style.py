@@ -1,5 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException
+from functools import partial
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from pydantic import BaseModel, StringConstraints
+from typing import Annotated
+from ..archives import list_archives
+from ..article_import import ArticleImportError, parse_article
+from ..ocr import MAX_IMAGE_BYTES, OcrError
+from .dependencies import get_ocr_provider
+from ..models import StyleArchive
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import DiffMemoryCandidate, EditorialConstitutionVersion, StyleProfileVersion, StyleTrainingProposal
@@ -10,6 +19,50 @@ from ..editorial_constitution import INITIAL_EDITORIAL_CONSTITUTION, EditorialCo
 
 
 router = APIRouter()
+
+
+class ArchiveName(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+def save_archive(db: Session, archive: StyleArchive) -> dict:
+    db.add(archive)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="这个档案名称已经使用") from exc
+    return {"id": archive.id, "name": archive.name}
+
+
+@router.get("/style-archives")
+def get_archives(db: Session = Depends(get_db)) -> list[dict]:
+    return [{"id": item.id, "name": item.name} for item in list_archives(db)]
+
+
+@router.post("/style-archives", status_code=201)
+def create_archive(payload: ArchiveName, db: Session = Depends(get_db)) -> dict:
+    list_archives(db)
+    return save_archive(db, StyleArchive(name=payload.name))
+
+
+@router.patch("/style-archives/{archive_id}")
+def rename_archive(archive_id: str, payload: ArchiveName, db: Session = Depends(get_db)) -> dict:
+    archive = db.get(StyleArchive, archive_id)
+    if not archive:
+        raise HTTPException(status_code=404, detail="找不到这个风格档案")
+    archive.name = payload.name
+    return save_archive(db, archive)
+
+
+@router.post("/style-training/import")
+def import_reference_file(file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict[str, str]:
+    data = file.file.read(MAX_IMAGE_BYTES + 1)
+    try:
+        text = parse_article(file.filename or "", data, partial(get_ocr_provider, db))
+        return {"text": text}
+    except (ArticleImportError, OcrError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/style-training/analyze", response_model=StyleTrainingProposalView)

@@ -7,9 +7,9 @@ import { RainMark } from './RainMark'
 import { WelcomeScene } from './WelcomeScene'
 
 const slides = [
-  { label: '起笔', title: '把说不清的，\n先写下来。', body: '潮湿雨季是一张写情感随笔的桌子。从一段经历、一个片段，或一种还没起名字的情绪开始。', mark: '雨' },
-  { label: '成篇', title: '一篇文章，\n可以慢慢长出来。', body: '从选题到初稿，从改句子到做封面。每一步都可以自己判断，文章由你编辑，也由你决定何时发布。', mark: '稿' },
-  { label: '连接', title: '选一个写作服务。', body: '填入所选供应商的 API Key 即可。也可以先进入工作台，之后在设置里连接。', mark: '笔' },
+  { label: '起笔', title: '把说不清的，\n先写下来。', mark: '雨' },
+  { label: '成篇', title: '一篇文章，\n可以慢慢长出来。', mark: '稿' },
+  { label: '连接', title: '选一个写作服务。', mark: '笔' },
 ]
 
 export function Opening({ status, onDone }: { status: SetupStatus; onDone: () => void }) {
@@ -49,10 +49,9 @@ export function Opening({ status, onDone }: { status: SetupStatus; onDone: () =>
         }}>
         <div className="opening-copy">
           <h1 id="opening-title" ref={title} tabIndex={-1}>{slide.title}</h1>
-          <p className="opening-body">{slide.body}</p>
           {step === 2 && <WritingConnection status={status} onSaved={() => move(3)} onboarding />}
         </div>
-        <div className="opening-plate" data-plate={step} aria-hidden="true"><RainPrint /><span className="plate-character">{slide.mark}</span><small>潮湿雨季 · {slide.label}</small></div>
+        <div className="opening-plate" data-plate={step} aria-hidden="true"><RainPrint /><span className="plate-character">{slide.mark}</span></div>
       </div>
       <footer className="opening-foot">
         <div className="opening-progress" aria-label={`第 ${step + 1} 步，共 3 步`}>

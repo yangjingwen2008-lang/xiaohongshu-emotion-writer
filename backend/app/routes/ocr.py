@@ -4,26 +4,80 @@ from pathlib import Path
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
+from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..analytics import AnalyticsError, save_snapshot
 from ..comments import CommentError, save_comments
-from ..models import ManualTrendSource, OcrRun, Publication, new_id
+from ..models import AppSetting, ManualTrendSource, OcrRun, Publication, new_id
 from ..schemas import ConfirmationRequest, OcrConfirmRequest, OcrRunView, AnalyticsOcrConfirmRequest, CommentOcrConfirmRequest
 from ..ocr import MAX_IMAGE_BYTES, OCRProvider, OcrError, parse_analytics_metrics, parse_comment_lines, validate_image
+from ..ocr_service import OcrConfiguration, OcrSetupRequest, configured_key, make_ocr_provider, ocr_configuration, save_configuration, test_sample
+from ..security import SecretStoreError
 from .dependencies import get_ocr_provider, _delete_ocr_image
 
 
 router = APIRouter()
 
 
+def pending_image(db: Session, purpose: str, image_hash: str, provider: OCRProvider,
+                  publication_id: str | None = None, day_offset: int | None = None) -> OcrRun | None:
+    query = select(OcrRun).where(OcrRun.purpose == purpose, OcrRun.image_hash == image_hash,
+                                OcrRun.provider == provider.name, OcrRun.status == "pending_confirmation")
+    if profile_id := getattr(provider, "profile_id", None):
+        query = query.where(OcrRun.engine_metadata["profile_id"].as_string() == profile_id)
+    if publication_id is not None:
+        query = query.where(OcrRun.engine_metadata["publication_id"].as_string() == publication_id)
+    if day_offset is not None:
+        query = query.where(OcrRun.engine_metadata["day_offset"].as_integer() == day_offset)
+    return db.scalar(query.order_by(OcrRun.created_at.desc()).limit(1))
+
+
+@router.get("/setup/ocr")
+def get_ocr_setup(db: Session = Depends(get_db)) -> dict:
+    try:
+        config = ocr_configuration(db)
+        profiles = {}
+        for mode in ("openai", "anthropic", "paddle"):
+            row = db.get(AppSetting, f"ocr_profile_{mode}")
+            if row:
+                profile = OcrConfiguration.model_validate(row.value)
+                profiles[mode] = {**profile.model_dump(), "key_configured": bool(configured_key(db, profile))}
+        return {**config.model_dump(), "key_configured": bool(configured_key(db, config)), "profiles": profiles}
+    except ValidationError:
+        return {"mode": "windows", "base_url": "", "model": "", "key_configured": False,
+                "configuration_error": "图片识别配置无效，请重新选择工具并保存。"}
+
+
+@router.post("/setup/ocr")
+def save_ocr_setup(payload: OcrSetupRequest, db: Session = Depends(get_db)) -> dict:
+    try:
+        save_configuration(db, payload)
+    except (SQLAlchemyError, SecretStoreError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="未能保存图片识别配置，请检查凭据管理器和本机数据库。") from exc
+    return get_ocr_setup(db)
+
+
+@router.post("/setup/ocr/test")
+def test_ocr_setup(payload: OcrSetupRequest, db: Session = Depends(get_db)) -> dict:
+    provider = make_ocr_provider(payload, payload.api_key or configured_key(db, payload))
+    try:
+        return {"text": test_sample(provider)}
+    except OcrError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.get("/ocr/status")
 def get_ocr_status(provider: OCRProvider = Depends(get_ocr_provider)) -> dict:
+    status = provider.status()
     return {
-        **provider.status(),
-        "cloud_ocr": False,
+        **status,
+        "cloud_ocr": not status["local_only"],
         "accepted_types": ["image/png", "image/jpeg"],
         "max_image_bytes": MAX_IMAGE_BYTES,
         "retention": "热点截图仅保留到人工确认或放弃，随后永久删除",
@@ -62,16 +116,7 @@ async def recognize_trend_screenshot(
         image = validate_image(data)
     except OcrError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    duplicate = db.scalar(
-        select(OcrRun)
-        .where(
-            OcrRun.purpose == "trend",
-            OcrRun.image_hash == image.content_hash,
-            OcrRun.status == "pending_confirmation",
-        )
-        .order_by(OcrRun.created_at.desc())
-        .limit(1)
-    )
+    duplicate = pending_image(db, "trend", image.content_hash, provider)
     if duplicate:
         return duplicate
     run = OcrRun(
@@ -87,7 +132,7 @@ async def recognize_trend_screenshot(
         height=image.height,
         retention_policy="delete_after_confirmation",
         lines=[],
-        engine_metadata={"local_only": True},
+        engine_metadata={},
     )
     folder = settings.upload_dir / "ocr" / "pending"
     folder.mkdir(parents=True, exist_ok=True)
@@ -95,7 +140,7 @@ async def recognize_trend_screenshot(
     target.write_bytes(data)
     run.image_path = str(target)
     try:
-        result = provider.recognize(target)
+        result = await run_in_threadpool(provider.recognize, target)
         run.provider = result.provider
         run.recognized_text = result.text
         run.corrected_text = result.text
@@ -161,24 +206,7 @@ async def recognize_analytics_screenshot(
         image = validate_image(data)
     except OcrError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    duplicate_candidates = list(db.scalars(
-        select(OcrRun)
-        .where(
-            OcrRun.purpose == "analytics",
-            OcrRun.image_hash == image.content_hash,
-            OcrRun.status == "pending_confirmation",
-        )
-        .order_by(OcrRun.created_at.desc())
-        .limit(20)
-    ))
-    duplicate = next(
-        (
-            item for item in duplicate_candidates
-            if item.engine_metadata.get("publication_id") == publication_id
-            and item.engine_metadata.get("day_offset") == day_offset
-        ),
-        None,
-    )
+    duplicate = pending_image(db, "analytics", image.content_hash, provider, publication_id, day_offset)
     if duplicate:
         return duplicate
     run = OcrRun(
@@ -194,7 +222,7 @@ async def recognize_analytics_screenshot(
         height=image.height,
         retention_policy="retain_until_manual_delete",
         lines=[],
-        engine_metadata={"local_only": True, "publication_id": publication_id, "day_offset": day_offset},
+        engine_metadata={"publication_id": publication_id, "day_offset": day_offset},
     )
     folder = settings.upload_dir / "ocr" / "pending"
     folder.mkdir(parents=True, exist_ok=True)
@@ -202,7 +230,7 @@ async def recognize_analytics_screenshot(
     target.write_bytes(data)
     run.image_path = str(target)
     try:
-        result = provider.recognize(target)
+        result = await run_in_threadpool(provider.recognize, target)
         run.provider = result.provider
         run.recognized_text = result.text
         run.corrected_text = result.text
@@ -280,26 +308,7 @@ async def recognize_comment_screenshot(
         image = validate_image(data)
     except OcrError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    duplicate_candidates = list(
-        db.scalars(
-            select(OcrRun)
-            .where(
-                OcrRun.purpose == "comments",
-                OcrRun.image_hash == image.content_hash,
-                OcrRun.status == "pending_confirmation",
-            )
-            .order_by(OcrRun.created_at.desc())
-            .limit(20)
-        )
-    )
-    duplicate = next(
-        (
-            item
-            for item in duplicate_candidates
-            if item.engine_metadata.get("publication_id") == publication_id
-        ),
-        None,
-    )
+    duplicate = pending_image(db, "comments", image.content_hash, provider, publication_id)
     if duplicate:
         return duplicate
     run = OcrRun(
@@ -315,7 +324,7 @@ async def recognize_comment_screenshot(
         height=image.height,
         retention_policy="delete_after_confirmation",
         lines=[],
-        engine_metadata={"local_only": True, "publication_id": publication_id},
+        engine_metadata={"publication_id": publication_id},
     )
     folder = settings.upload_dir / "ocr" / "pending"
     folder.mkdir(parents=True, exist_ok=True)
@@ -323,7 +332,8 @@ async def recognize_comment_screenshot(
     target.write_bytes(data)
     run.image_path = str(target)
     try:
-        result = provider.recognize(target)
+        result = await run_in_threadpool(provider.recognize, target)
+        run.provider = result.provider
         run.recognized_text = result.text
         run.corrected_text = result.text
         run.lines = result.lines

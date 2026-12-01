@@ -1,6 +1,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from uuid import UUID
 
 from .config import ROOT_DIR
 
@@ -19,9 +20,16 @@ def _supported() -> bool:
     return sys.platform == "win32"
 
 
-def _task_command() -> str:
+def _tasks(archive: str):
+    if archive == "default":
+        return TASKS
+    return {time: f"{name}-{UUID(archive)}" for time, name in TASKS.items()}
+
+
+def _task_command(archive: str) -> str:
     script = (ROOT_DIR / "scripts" / "run_trend_refresh.bat").resolve()
-    return f'"{script}"'
+    suffix = "" if archive == "default" else f" --archive {UUID(archive)}"
+    return f'"{script}"{suffix}'
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -38,11 +46,11 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def schedule_status() -> dict:
+def schedule_status(archive: str = "default") -> dict:
     if not _supported():
         return {"supported": False, "installed": False, "times": list(TASKS), "tasks": []}
     tasks = []
-    for time_value, name in TASKS.items():
+    for time_value, name in _tasks(archive).items():
         result = _run(["schtasks.exe", "/Query", "/TN", name])
         tasks.append({"name": name, "time": time_value, "installed": result.returncode == 0})
     return {
@@ -54,19 +62,19 @@ def schedule_status() -> dict:
     }
 
 
-def uninstall_schedule() -> dict:
+def uninstall_schedule(archive: str = "default") -> dict:
     if not _supported():
         raise TrendSchedulerError("Windows 任务计划程序仅在 Windows 本机可用")
-    for name in TASKS.values():
+    for name in _tasks(archive).values():
         _run(["schtasks.exe", "/Delete", "/F", "/TN", name])
-    return schedule_status()
+    return schedule_status(archive)
 
 
-def install_schedule() -> dict:
+def install_schedule(archive: str = "default") -> dict:
     if not _supported():
         raise TrendSchedulerError("Windows 任务计划程序仅在 Windows 本机可用")
     created: list[str] = []
-    for time_value, name in TASKS.items():
+    for time_value, name in _tasks(archive).items():
         result = _run(
             [
                 "schtasks.exe",
@@ -79,7 +87,7 @@ def install_schedule() -> dict:
                 "/TN",
                 name,
                 "/TR",
-                _task_command(),
+                _task_command(archive),
                 "/RL",
                 "LIMITED",
             ]
@@ -90,4 +98,4 @@ def install_schedule() -> dict:
             summary = (result.stderr or result.stdout or "未知错误").strip()[:500]
             raise TrendSchedulerError(f"创建 {time_value} 热点计划任务失败：{summary}")
         created.append(name)
-    return schedule_status()
+    return schedule_status(archive)
