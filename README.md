@@ -1,14 +1,50 @@
-# 字里行间｜小红书女性情感内容创作助手
+# 字里行间｜AI 写作工作台
 
 [![Checks](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/actions/workflows/checks.yml/badge.svg)](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/actions/workflows/checks.yml)
 [![v0.2.4](https://img.shields.io/badge/Release-v0.2.4-B55738)](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases/tag/v0.2.4)
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4)
 
-字里行间是为小红书女性情感随笔作者做的 **Windows 本地写作工作台**。从一个主题和一种情绪起笔，选定写作方向，补上真实细节，再编辑成篇。草稿、版本、封面和发布后的复盘都在同一个工作台里。
+> 把说不清的，先写下来。
+
+字里行间是一款运行在 Windows 上的本地 AI 写作工作台。你可以从一条新闻、一段经历，或一句还没想好怎么往下写的话开始。AI 帮你试几种写法，你来选角度、补细节、定稿。
 
 **[下载 Windows 桌面版 v0.2.4](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases/download/v0.2.4/ZiLiHangJian-Setup-x64.exe)** · [SHA-256 校验文件](https://github.com/yangjingwen2008-lang/xiaohongshu-emotion-writer/releases/download/v0.2.4/ZiLiHangJian-Setup-x64.exe.sha256) · [更新记录](CHANGELOG.md) · [安装与启动](#安装与启动)
 
 桌面版安装包未签名，内含运行环境，无需另装 Python 或 Node.js。旧版「潮湿雨季」用户可以直接升级。写作、搜索和生图使用你配置的服务，调用可能产生费用。
+
+## 能做什么
+
+### 从热点里找到自己的选题
+
+比如，读到「市图书馆延长开放时间」这条消息，你可以写一篇城市观察，去看看晚上十点还有谁在图书馆。也可以写一篇职场手记，回忆自己下班后在自习室准备转行的那几个月。
+
+从文化阅读、职场成长、科技数码等 10 个板块里选出你关心的 1 到 3 个。字里行间会整理不同平台的公开讨论，列出来源，再结合你的风格档案推荐选题。你也可以把手边的话题、链接或截图加进来。
+
+### 把一时说不清的感受写成文章
+
+> 一到下雨天，我就很想妈妈。
+
+写下这个念头，AI 会给出三种构思。假如你选了「妈妈的伞」，它会追问一个具体的细节。你想起来，每次到家，妈妈的左肩总是湿的。
+
+AI 会沿着你选的方向，把这个细节写进初稿。写到一半想换个角度，可以回到上一步，另起一稿。原稿和已保存的版本都会保留。
+
+### 让 AI 学习你的写法，随时切换风格
+
+同一场雨，写「生活观察」时，你可能留意到地铁口的人怎样侧过伞，给迎面的人让路。写「私人随笔」时，你也许会这样收尾。
+
+> 后来，换我撑伞。我也没撑正。
+
+导入自己的旧作，AI 会分析你怎样起笔、在哪里停顿、如何收尾。它也会对照初稿和你修改后的文章，找出你反复删掉的套话、经常改短的段落。**哪些写法值得留给下一篇，由你确认。**
+
+每个栏目都可以有独立的风格档案。切换档案时，稿件、选题、写作规则和复盘记录会一起切换。你可以随时修改规则，比较或恢复以前的版本。
+
+### 改稿、配图与导出
+
+- 在专注模式里改稿，回看历史版本，检查重复内容、AI 腔、引用出处和发布风险。
+- 直接复制全文或导出 Markdown。需要配图时，可以上传照片或用文字生成图片，排好封面，连同正文和手机复制页一起导出。
+- 文章由你发布。想了解读者的反馈，可以记录数据、整理评论，生成单篇报告、周报和月报。具体用法见[创作案例](#创作案例)。
+
+写作服务可选 DeepSeek、OpenAI 和中国大陆版通义千问。风格训练支持导入 Word、TXT、Markdown、PDF 和图片。具体操作可在「设置 → 使用说明书」中搜索。
 
 ## 界面预览
 
@@ -23,32 +59,19 @@
 | [![档案规则与写作边界](docs/images/readme-style.png)](docs/images/readme-style.png) | [![导入文章后的正文校对界面](docs/images/readme-training.png)](docs/images/readme-training.png) | [![图片识别工具配置界面](docs/images/readme-ocr.png)](docs/images/readme-ocr.png) |
 | 查看档案规则、写作边界和版本历史。 | 多选 Word、文本、PDF 或图片，解析后在正文框直接编辑。 | 选择 Windows 本地 OCR、PaddleOCR、OpenAI 兼容视觉模型或 Claude 视觉模型，用内置样图测试识别。 |
 
-[查看窄屏工作台](docs/images/readme-mobile.png) · [实操运营截图](#实操运营截图)
+[查看窄屏工作台](docs/images/readme-mobile.png) · [查看创作案例](#创作案例)
 
-## 实操运营截图
+## 创作案例
 
-「她在雨季写信」是作者使用本项目进行内容创作与运营的实操账号，主要分享情感随笔与日常感受。作者在实操中已做出两篇爆款笔记，以下为账号与笔记的真实截图。案例配图由作者自行寻找、人工选用，并非 AI 生图。
+「她在雨季写信」是作者用字里行间运营的小红书账号。下面是账号主页和两篇爆款笔记的实际截图，配图均由作者自行寻找和挑选。
+
+发布后的复盘功能目前支持小红书笔记链接。手动记录第 1、3、7 天的数据后，可以查看表现变化，整理评论并起草回复。
 
 <p>
   <a href="docs/images/operations/account-profile.png"><img src="docs/images/operations/account-profile.png" width="240" alt="实操运营账号截图一"></a>
   <a href="docs/images/operations/note-enfj.png"><img src="docs/images/operations/note-enfj.png" width="240" alt="实操运营账号截图二"></a>
   <a href="docs/images/operations/note-infp-intp.jpg"><img src="docs/images/operations/note-infp-intp.jpg" width="240" alt="实操运营账号截图三"></a>
 </p>
-
-## 能做什么
-
-| 环节 | 能力 |
-| --- | --- |
-| 找到入口 | 手工主题、分板块搜索今日热点、截图文字识别 |
-| 写出初稿 | 三个方案 → 人工选择 → 一个细节 → 结构化初稿 |
-| 留下自己的风格 | 导入 Word、文本、PDF 和图片训练风格，编辑写作边界、确认修改规律、比较和恢复版本 |
-| 修改和检查 | 富文本编辑、版本历史、风格 / AI 味 / 原创度 / 引用 / 风险检查 |
-| 准备发布 | 描述生成图片、候选图选用、三种封面模板、裁剪、PNG 封面、TXT / Markdown / 手机复制页 |
-| 发布后回看 | 手动记录链接，第 1 / 3 / 7 天数据、确认式复盘、评论回复建议 |
-
-**文章训练**支持 DOC（Word 97–2003）、DOCX、TXT、Markdown、PDF、PNG 和 JPG/JPEG。文字 PDF 直接提取正文，扫描页和截图使用你选定的识别工具。确认风格提案后，提取出的写法才会保存到当前档案。
-
-**写作与发布**支持 DeepSeek、OpenAI 和中国大陆版通义千问。文章由你审阅、导出并手动发布。遇到不熟悉的按钮，可以在「设置 → 使用说明书」按名称搜索。
 
 ## 安装与启动
 
