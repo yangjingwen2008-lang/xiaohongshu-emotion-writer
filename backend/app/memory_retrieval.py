@@ -4,9 +4,10 @@ from itertools import zip_longest
 from typing import Any
 
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
-from .models import AnalyticsReport, Artifact, Content, ContentVersion, StyleProfileVersion
+from .content_queries import latest_artifact
+from .models import AnalyticsReport, Content, ContentVersion, StyleProfileVersion
 
 
 FTS_ENGINE_NAME = "sqlite-fts5-char-ngram-v1"
@@ -48,12 +49,13 @@ def ordered_ngrams(value: str, limit: int = 6000) -> list[str]:
     return output
 
 
-def ngram_similarity(left: str, right: str) -> float:
-    left_tokens = set(ordered_ngrams(left))
+def ngram_similarity(left: str | set[str], right: str) -> float:
+    left_tokens = set(ordered_ngrams(left)) if isinstance(left, str) else left
     right_tokens = set(ordered_ngrams(right))
     if not left_tokens or not right_tokens:
         return 0.0
-    return len(left_tokens & right_tokens) / len(left_tokens | right_tokens)
+    common = len(left_tokens & right_tokens)
+    return common / (len(left_tokens) + len(right_tokens) - common)
 
 
 def ensure_fts_table(db: Session) -> None:
@@ -73,43 +75,60 @@ def _metadata_text(content: Content, version: ContentVersion) -> str:
     return " ".join(str(value) for value in values if value)
 
 
+_INSERT_VERSION = text("""
+    INSERT INTO content_search_fts(version_id, content_id, title_tokens, body_tokens, metadata_tokens)
+    VALUES (:version_id, :content_id, :title_tokens, :body_tokens, :metadata_tokens)
+""")
+
+
+def _index_entry(content: Content, version: ContentVersion) -> dict[str, str]:
+    return {
+        "version_id": version.id,
+        "content_id": content.id,
+        "title_tokens": " ".join(ordered_ngrams(version.title)),
+        "body_tokens": " ".join(ordered_ngrams(version.body_text)),
+        "metadata_tokens": " ".join(ordered_ngrams(_metadata_text(content, version))),
+    }
+
+
 def index_version(db: Session, content: Content, version: ContentVersion) -> None:
     ensure_fts_table(db)
     db.execute(text("DELETE FROM content_search_fts WHERE version_id = :version_id"), {"version_id": version.id})
-    db.execute(
-        text(
-            """
-            INSERT INTO content_search_fts(version_id, content_id, title_tokens, body_tokens, metadata_tokens)
-            VALUES (:version_id, :content_id, :title_tokens, :body_tokens, :metadata_tokens)
-            """
-        ),
-        {
-            "version_id": version.id,
-            "content_id": content.id,
-            "title_tokens": " ".join(ordered_ngrams(version.title)),
-            "body_tokens": " ".join(ordered_ngrams(version.body_text)),
-            "metadata_tokens": " ".join(ordered_ngrams(_metadata_text(content, version))),
-        },
-    )
+    db.execute(_INSERT_VERSION, _index_entry(content, version))
 
 
 def rebuild_search_index(db: Session) -> int:
     ensure_fts_table(db)
     db.execute(text("DELETE FROM content_search_fts"))
-    versions = list(db.scalars(select(ContentVersion).order_by(ContentVersion.created_at)))
-    for version in versions:
-        content = db.get(Content, version.content_id)
-        if content:
-            index_version(db, content, version)
+    # The table is empty. Stream just the indexed columns and skip per-row deletes and lookups.
+    query = (
+        select(Content, ContentVersion)
+        .join(ContentVersion, ContentVersion.content_id == Content.id)
+        .options(load_only(Content.id, Content.theme, Content.emotion),
+                 load_only(ContentVersion.id, ContentVersion.title, ContentVersion.body_text, ContentVersion.metadata_json))
+        .order_by(ContentVersion.created_at)
+        .execution_options(yield_per=64)
+    )
+    count = 0
+    for batch in db.execute(query).partitions():
+        db.execute(_INSERT_VERSION, [_index_entry(content, version) for content, version in batch])
+        count += len(batch)
     db.commit()
-    return len(versions)
+    return count
 
 
 def ensure_search_index_current(db: Session) -> None:
     ensure_fts_table(db)
-    indexed_ids = set(db.scalars(text("SELECT version_id FROM content_search_fts")))
-    version_ids = set(db.scalars(select(ContentVersion.id)))
-    if indexed_ids != version_ids:
+    # A matching count alone misses replaced or duplicated IDs. Count distinct matches
+    # against the primary key in SQLite instead of loading the entire index into Python.
+    db.flush()
+    current = db.scalar(text("""
+        SELECT count(*) = (SELECT count(*) FROM content_versions)
+           AND count(DISTINCT v.id) = count(*)
+        FROM content_search_fts AS f
+        LEFT JOIN content_versions AS v ON v.id = f.version_id
+    """))
+    if not current:
         rebuild_search_index(db)
     else:
         db.commit()
@@ -137,23 +156,24 @@ def search_versions(
         params["exclude_content_id"] = exclude_content_id
     sql += " ORDER BY bm25(content_search_fts) LIMIT :limit"
     version_ids = list(db.scalars(text(sql), params))
+    if not version_ids:
+        return []
     versions = {version.id: version for version in db.scalars(select(ContentVersion).where(ContentVersion.id.in_(version_ids)))}
     return [versions[version_id] for version_id in version_ids if version_id in versions]
 
 
-def build_memory_fingerprint(db: Session, content: Content, body_text: str) -> dict:
-    plans = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "NarrativePlanSet")
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
+def _selected_plan(db: Session, content: Content) -> dict[str, Any]:
+    plans = latest_artifact(db, content.id, "NarrativePlanSet", by_creation=True)
+    if not plans:
+        return {}
+    return next(
+        (plan for plan in plans.payload.get("plans", []) if plan.get("plan_id") == content.selected_plan_id),
+        {},
     )
-    selected: dict[str, Any] = {}
-    if plans:
-        selected = next(
-            (plan for plan in plans.payload.get("plans", []) if plan.get("plan_id") == content.selected_plan_id),
-            {},
-        )
+
+
+def build_memory_fingerprint(db: Session, content: Content, body_text: str) -> dict:
+    selected = _selected_plan(db, content)
     imagery_candidates = (
         "雨", "海", "路灯", "街道", "书店", "出租屋", "车站", "窗", "夜", "气味", "拥抱", "聊天框", "电影", "异乡"
     )
@@ -238,18 +258,7 @@ def confirmed_analytics_experiments(db: Session, limit: int = 3) -> list[dict[st
 
 
 def generation_memory_report(db: Session, content: Content, profile: StyleProfileVersion | None) -> dict:
-    plans = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "NarrativePlanSet")
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
-    )
-    selected: dict[str, Any] = {}
-    if plans:
-        selected = next(
-            (plan for plan in plans.payload.get("plans", []) if plan.get("plan_id") == content.selected_plan_id),
-            {},
-        )
+    selected = _selected_plan(db, content)
     query = " ".join(
         str(value)
         for value in (

@@ -1,9 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <rect width="48" height="48" rx="11" fill="#faf9f5"/>
-  <g stroke="#181715" stroke-width="2">
-    <path d="M24 6v12" stroke-linecap="round"/>
-    <ellipse cx="24" cy="31" rx="20" ry="9"/>
-    <ellipse cx="24" cy="31" rx="12" ry="5.5"/>
-  </g>
-  <circle cx="24" cy="31" r="2.5" fill="#cc785c"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="#1d1b18">
+  <rect width="32" height="32" rx="7" fill="#faf9f5"/>
+  <!-- Wider paper gaps keep the three silhouettes separate in a 16px tab. -->
+  <path d="M2 10C10 11.5 13 17 13.7 28C11 25 6 24 2 25.5Z"/>
+  <path d="M15.8 28C17 21 24 18 30 19Q29 22 28.5 25.5C24 24 19 25 15.8 28Z"/>
+  <path fill="#d35e3c" d="M15 22.5C14.7 18 11.5 15.5 11.5 12.5C11.5 9 15 4 18.5 4C21 4 22.5 6.5 25 6.5C27 6.5 28.5 5 30 5.8C28 10 29 13.5 22 16C17.8 17.5 16 19 15 22.5Z"/>
 </svg>

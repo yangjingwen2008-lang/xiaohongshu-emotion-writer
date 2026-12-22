@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .memory_retrieval import ngram_similarity
+from .memory_retrieval import ngram_similarity, ordered_ngrams
 from .models import Content, ContentVersion, ExternalCheckRun, ManualOriginalitySource
 from .providers import ProviderError, SearchHit, SearchProvider
 from .schemas import CitationVerificationItem, CitationVerificationReport, OriginalityReport
@@ -34,11 +34,13 @@ def _article_fragments(version: ContentVersion) -> list[tuple[str, str]]:
     return result
 
 
-def _match_hit(version: ContentVersion, label: str, fragment: str, hit: SearchHit) -> dict[str, Any] | None:
+def _match_hit(
+    version: ContentVersion, label: str, fragment: str, tokens: set[str], hit: SearchHit,
+) -> dict[str, Any] | None:
     title_similarity = SequenceMatcher(None, version.title, hit.title).ratio()
     fragment_similarity = max(
-        ngram_similarity(fragment, hit.title),
-        ngram_similarity(fragment, hit.content),
+        ngram_similarity(tokens, hit.title),
+        ngram_similarity(tokens, hit.content),
         SequenceMatcher(None, fragment[:300], hit.content[:300]).ratio(),
     )
     if title_similarity < 0.58 and fragment_similarity < 0.32:
@@ -66,12 +68,15 @@ def _manual_matches(db: Session, content_id: str, version: ContentVersion) -> tu
     )
     matches: list[dict[str, Any]] = []
     coverage: list[dict[str, Any]] = []
+    body_tokens = None
     for source in sources:
         if source.source_type == "url":
             coverage.append({"source": source.label, "status": "仅记录链接，未抓取正文", "source_type": "url"})
             continue
         title_similarity = SequenceMatcher(None, version.title, source.source_value[:240]).ratio()
-        body_ngram = ngram_similarity(version.body_text, source.source_value)
+        if body_tokens is None:
+            body_tokens = set(ordered_ngrams(version.body_text))
+        body_ngram = ngram_similarity(body_tokens, source.source_value)
         body_sequence = SequenceMatcher(None, version.body_text[:4000], source.source_value[:4000]).ratio()
         max_similarity = max(title_similarity, body_ngram, body_sequence)
         coverage.append({"source": source.label, "status": "已比对用户粘贴内容", "source_type": source.source_type})
@@ -146,8 +151,9 @@ async def enrich_originality_report(
             if response.usage_credits is not None:
                 credits += response.usage_credits
             fragment = next((value for source, value in fragments if source == label), fragments[0][1])
+            tokens = set(ordered_ngrams(fragment)) if response.results else set()
             for hit in response.results:
-                match = _match_hit(version, label, fragment, hit)
+                match = _match_hit(version, label, fragment, tokens, hit)
                 if match and not any(item["url"] == match["url"] for item in web_matches):
                     web_matches.append(match)
     except ProviderError as exc:

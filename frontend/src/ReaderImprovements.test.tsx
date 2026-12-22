@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ContentLibrary } from './pages/ContentLibrary'
 import { ReadingPreferences } from './components/ReadingPreferences'
@@ -112,6 +112,24 @@ it('quick search supports keyboard selection and opening the intended article', 
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(open).toHaveBeenCalledWith('one'); expect(close).toHaveBeenCalled()
 })
+it('waits for a closing dialog and opens a search result only once', async () => {
+  const open = vi.fn(), close = vi.fn()
+  let finish!: () => void
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  render(<QuickOpen contents={contents} onOpen={open} onClose={close} navigate={vi.fn()} />)
+  const dialog = screen.getByRole('dialog')
+  Object.defineProperty(dialog, 'getAnimations', { value: () => [{ transitionProperty: 'opacity', finished }] })
+  const input = screen.getByRole('combobox')
+  fireEvent.change(input, { target: { value: '雨停' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(dialog).toHaveAttribute('open')
+  expect(open).not.toHaveBeenCalled()
+  await act(async () => finish())
+  expect(dialog).not.toHaveAttribute('open')
+  expect(close).toHaveBeenCalledOnce()
+  expect(open).toHaveBeenCalledExactlyOnceWith('one')
+})
 it('exports nested block structure and escapes Markdown syntax in literal text', () => {
   expect(markdownDocument('标题*', { type: 'doc', content: [
     { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '小节' }] },
@@ -128,9 +146,11 @@ it('keeps temporary edits after failed save and removes recovery only after a su
   expect(JSON.parse(localStorage.getItem('chaoshi-yuji.recovery.test')!).title).toBe('修改后的标题')
   fireEvent.keyDown(window, { key: 's', ctrlKey: true })
   expect(await screen.findByText('网络暂时不可用')).toBeVisible()
+  expect(screen.getByRole('button', { name: '保存新版本' })).toHaveAttribute('data-state', 'error')
   expect(localStorage.getItem('chaoshi-yuji.recovery.test')).not.toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '保存新版本' }))
   expect(await screen.findByText('新版本已保存。')).toBeVisible()
+  expect(screen.getByRole('button', { name: '已保存' })).toHaveAttribute('data-state', 'success')
   expect(localStorage.getItem('chaoshi-yuji.recovery.test')).toBeNull()
   expect(save).toHaveBeenCalledTimes(2)
 })

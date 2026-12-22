@@ -6,13 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from backend.app.database import Base, SessionLocal, engine
 from backend.app.main import app
 from backend.app.models import Artifact, Content, ContentVersion
 from backend.app.config import settings
 from backend.app.orchestrator import WorkflowError
-from backend.app.publishing import export_package
+from backend.app.publishing import export_package, render_cover, save_cover_upload
 
 
 def cover_bytes(image_format: str = "PNG", size: tuple[int, int] = (1400, 1000)) -> bytes:
@@ -180,3 +181,27 @@ def test_exports_are_independent_and_failed_write_preserves_history(content_id, 
             export_package(db, content)
         assert set(tmp_path.iterdir()) == before
         assert {path.name: path.read_bytes() for path in first.iterdir()} == snapshot
+
+
+@pytest.mark.parametrize("operation", ["upload", "render"])
+def test_failed_cover_commit_removes_only_its_own_file(content_id, monkeypatch, tmp_path, operation):
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "export_dir", tmp_path / "exports")
+
+    def fail():
+        raise OperationalError("commit", {}, Exception("disk full"))
+
+    with SessionLocal() as db:
+        content = db.get(Content, content_id)
+        original = save_cover_upload(db, content, "cover.png", cover_bytes())
+        rendered = render_cover(db, content, "whitespace", None)
+        before = {p: p.read_bytes() for p in tmp_path.rglob("*.png")}
+        monkeypatch.setattr(db, "commit", fail)
+        with pytest.raises(WorkflowError, match="封面保存失败"):
+            if operation == "upload":
+                save_cover_upload(db, content, "new.png", cover_bytes())
+            else:
+                render_cover(db, content, "magazine", "新的封面")
+        assert {p: p.read_bytes() for p in tmp_path.rglob("*.png")} == before
+        assert set(db.scalars(select(Artifact.id).where(
+            Artifact.artifact_type.in_(["CoverUpload", "CoverPNG"])))) == {original.id, rendered.id}

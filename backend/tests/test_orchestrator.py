@@ -1,12 +1,15 @@
+import json
 from typing import Any
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from backend.app.database import Base, SessionLocal, engine
-from backend.app.models import ApiUsage, Content, DiffMemoryCandidate, WorkflowStep
+from backend.app.main import app
+from backend.app.models import ApiUsage, Artifact, Content, DiffMemoryCandidate, WorkflowStep
 from backend.app.orchestrator import WorkflowError, WorkflowOrchestrator, friendly_workflow_validation_error
 from backend.app.providers import ProviderResult
 from backend.app.publishing import export_package
@@ -141,6 +144,145 @@ def clean_db():
     yield
 
 
+def test_workflow_errors_keep_http_contract_and_missing_cover_is_still_404():
+    client = TestClient(app)
+    with SessionLocal() as db:
+        content = Content(theme="车站", emotion="平静")
+        db.add(content)
+        db.commit()
+    response = client.post(f"/api/contents/{content.id}/workflow/detail-question")
+    assert response.status_code == 400
+    assert response.json() == {"detail": "请先选择方案。"}
+    response = client.get(f"/api/contents/{content.id}/cover/artifacts/missing/image")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "封面图片不存在"}
+
+
+async def test_identical_articles_have_independent_steps_but_retries_reuse_their_own_results():
+    with SessionLocal() as db:
+        flow = WorkflowOrchestrator(db, llm=FakeProvider())
+        articles = [Content(theme="同一个主题", emotion="平静") for _ in range(2)]
+        db.add_all(articles)
+        db.commit()
+        for article in articles:
+            plans = await flow.generate_plans(article.id)
+            assert plans.content_id == article.id
+            assert (await flow.generate_plans(article.id)).id == plans.id
+            selection = flow.select_plan(article.id, "p1")
+            details = await flow.generate_detail_question(article.id)
+            assert details.content_id == article.id
+            assert details.source_artifact_ids == [selection.id]
+            assert (await flow.generate_detail_question(article.id)).id == details.id
+        assert len(list(db.scalars(select(ApiUsage)))) == 4
+        assert len(list(db.scalars(select(Artifact)))) == 6
+        assert [step.attempt_no for step in db.scalars(select(WorkflowStep))] == [1] * 4
+
+
+def test_revisiting_steps_keeps_only_matching_inputs_and_reuses_results(monkeypatch):
+    calls = []
+
+    class Writer(FakeProvider):
+        async def generate_json(self, **kwargs):
+            data = json.loads(kwargs["user_prompt"])
+            result = await super().generate_json(**kwargs)
+            calls.append(kwargs["task_type"])
+            if kwargs["task_type"] == "plan_generation":
+                result.payload["plans"][0]["title"] = data["theme"]
+            if kwargs["task_type"] == "detail_enrichment":
+                result.payload["question"] = data["selected_plan"]["plan_id"]
+            return result
+
+    monkeypatch.setattr("backend.app.orchestrator.build_llm_provider", lambda db: Writer())
+    idea = {"theme": "风停了", "emotion": "安静"}
+    with TestClient(app) as client:
+        article = client.post("/api/contents", json=idea).json()
+        url = f"/api/contents/{article['id']}"
+        workflow = f"{url}/workflow"
+
+        def payloads(kind):
+            return [item["payload"] for item in client.get(url).json()["artifacts"] if item["artifact_type"] == kind]
+
+        assert client.post(f"{workflow}/plans").is_success
+        assert client.post(f"{workflow}/select-plan", json={"plan_id": "p1"}).is_success
+        assert client.post(f"{workflow}/detail-question").is_success
+        detail = {"mode": "real", "detail": "一张旧车票"}
+        assert client.post(f"{workflow}/select-detail", json=detail).is_success
+        for plan_id in ("p2", "p1"):
+            assert client.post(f"{workflow}/select-plan", json={"plan_id": plan_id}).is_success
+            assert not payloads("DetailQuestion")
+            assert not payloads("SelectedDetail")
+            assert client.get(url).json()["selected_detail"] is None
+            assert client.post(f"{workflow}/select-detail", json=detail).status_code == 400
+            assert client.post(f"{workflow}/draft").status_code == 400
+            assert client.post(f"{workflow}/detail-question").is_success
+            assert payloads("DetailQuestion")[-1]["question"] == plan_id
+
+        for theme in ("下雨了", "风停了"):
+            assert client.patch(f"{url}/idea", json={**idea, "theme": theme}).is_success
+            assert not payloads("NarrativePlanSet")
+            assert client.post(f"{workflow}/select-plan", json={"plan_id": "p1"}).status_code == 400
+            assert client.post(f"{workflow}/plans").is_success
+            assert payloads("NarrativePlanSet")[-1]["plans"][0]["title"] == theme
+        assert calls == ["plan_generation", "detail_enrichment", "detail_enrichment", "plan_generation"]
+        assert len(client.get("/api/contents").json()) == 1
+
+
+def test_changing_direction_after_writing_preserves_original_and_excludes_old_reviews(monkeypatch):
+    monkeypatch.setattr("backend.app.orchestrator.build_llm_provider", lambda db: FakeProvider())
+    with TestClient(app) as client:
+        article = client.post("/api/contents", json={"theme": "落雨", "emotion": "平静"}).json()
+        url = f"/api/contents/{article['id']}"
+        workflow = f"{url}/workflow"
+        assert client.post(f"{workflow}/plans").is_success
+        assert client.post(f"{workflow}/select-plan", json={"plan_id": "p1"}).is_success
+        assert client.post(f"{workflow}/detail-question").is_success
+        assert client.post(f"{workflow}/select-detail", json={"mode": "real", "detail": "旧车票"}).is_success
+        assert client.post(f"{workflow}/draft").is_success
+        assert client.patch(f"{url}/draft", json={"title": "手改标题", "body_text": "新写的一段", "body_html": "<p>新写的一段</p>"}).is_success
+        assert client.post(f"{url}/quality").is_success
+        original = client.get(url).json()
+        versions = client.get(f"{url}/versions").json()
+        assert client.patch(f"{url}/idea", json={"theme": "修改", "emotion": "期待"}).status_code == 400
+        assert client.post(f"{workflow}/select-plan", json={"plan_id": "p2"}).status_code == 400
+        assert client.post(f"{workflow}/branch", json={"plan_id": "missing"}).status_code == 400
+        assert len(client.get("/api/contents").json()) == 1
+        for change in ({"plan_id": "p2"}, {"mode": "real", "detail": "一串钥匙"}):
+            saved = client.post(f"{workflow}/branch", json=change)
+            assert saved.is_success
+            new_url = f"/api/contents/{saved.json()['id']}"
+            copy = client.get(new_url).json()
+            assert copy["id"] != article["id"] and copy["status"] == "draft"
+            assert copy["selected_plan_id"] == change.get("plan_id", "p1")
+            assert copy["selected_detail"] == change.get("detail")
+            assert client.get(f"{new_url}/versions").json() == []
+            kinds = [item["artifact_type"] for item in copy["artifacts"]]
+            if "plan_id" in change:
+                assert kinds == ["NarrativePlanSet", "SelectedPlan"]
+                assert client.post(f"{new_url}/workflow/detail-question").is_success
+            else:
+                assert kinds == ["NarrativePlanSet", "SelectedPlan", "DetailQuestion", "SelectedDetail"]
+                assert client.post(f"{new_url}/workflow/draft").is_success
+            assert client.post(f"{new_url}/submit-review", json={"confirm": True}).status_code == 400
+            assert client.get(url).json() == original
+            assert client.get(f"{url}/versions").json() == versions
+
+
+async def test_root_validation_error_is_recorded_as_a_failed_step():
+    class InvalidPlans(FakeProvider):
+        async def generate_json(self, **kwargs):
+            result = await super().generate_json(**kwargs)
+            result.payload = []
+            return result
+
+    with SessionLocal() as db:
+        article = Content(theme="验证错误", emotion="平静")
+        db.add(article)
+        db.commit()
+        with pytest.raises(WorkflowError, match="格式不正确"):
+            await WorkflowOrchestrator(db, llm=InvalidPlans()).generate_plans(article.id)
+        assert db.scalar(select(WorkflowStep)).status == "failed"
+
+
 @pytest.mark.asyncio
 async def test_core_workflow_is_deterministic_and_versioned():
     with SessionLocal() as db:
@@ -162,6 +304,7 @@ async def test_core_workflow_is_deterministic_and_versioned():
         assert memory_report.payload["retrieval_engine"] == "sqlite-fts5-char-ngram-v1"
         assert "body" not in content.versions[0].metadata_json
         assert "memory_fingerprint" in content.versions[0].metadata_json
+        before_edit = content.updated_at
         edited_body = draft.payload["body"].replace("原来，", "")
         orchestrator.save_human_edit(
             content.id,
@@ -169,6 +312,7 @@ async def test_core_workflow_is_deterministic_and_versioned():
             f"<p>{edited_body}</p>",
             edited_body,
         )
+        assert content.updated_at > before_edit
         reviews = await orchestrator.run_quality_reviews(content.id)
         assert len(reviews) == 5
         citation = next(item for item in reviews if item.artifact_type == "CitationVerificationReport")

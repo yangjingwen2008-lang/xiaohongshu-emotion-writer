@@ -4,6 +4,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .security import ApiKey
+from .trend_topics import MAX_SECTIONS, SECTIONS
+
 
 class ContentCreate(BaseModel):
     theme: str = Field(min_length=1, max_length=240)
@@ -20,6 +23,18 @@ class ContentSummary(BaseModel):
     status: str
     current_step: str
     updated_at: datetime
+
+
+class TrendRefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sections: list[str] = Field(min_length=1, max_length=MAX_SECTIONS)
+
+    @field_validator("sections")
+    @classmethod
+    def known_sections(cls, sections: list[str]) -> list[str]:
+        if len(set(sections)) != len(sections) or any(name not in SECTIONS for name in sections):
+            raise ValueError("请选择有效且不重复的热点板块")
+        return sections
 
 
 class TrendScoutCandidate(BaseModel):
@@ -860,13 +875,18 @@ class CommentRecordView(BaseModel):
 
 
 class SetupRequest(BaseModel):
-    deepseek_api_key: str | None = None
-    tavily_api_key: str | None = None
+    deepseek_api_key: ApiKey = Field(default=None, repr=False)
+    tavily_api_key: ApiKey = Field(default=None, repr=False)
     deepseek_model: str = Field(min_length=1, max_length=120)
     input_cache_hit_price_per_million: float | None = Field(default=None, ge=0)
     input_cache_miss_price_per_million: float | None = Field(default=None, ge=0)
     output_price_per_million: float | None = Field(default=None, ge=0)
     price_source: str | None = None
+
+    @field_validator("deepseek_model", mode="before")
+    @classmethod
+    def trim_model(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
 
 class ArtifactView(BaseModel):

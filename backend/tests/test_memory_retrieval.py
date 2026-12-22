@@ -1,5 +1,5 @@
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from backend.app.database import Base, SessionLocal, engine
 from backend.app.memory_retrieval import (
@@ -8,6 +8,7 @@ from backend.app.memory_retrieval import (
     generation_memory_report,
     index_version,
     ngram_similarity,
+    rebuild_search_index,
     search_versions,
 )
 from backend.app.models import Content, ContentVersion
@@ -74,3 +75,33 @@ def test_empty_search_index_is_created_and_committed_on_startup():
     with engine.connect() as connection:
         count = connection.execute(text("SELECT count(*) FROM content_search_fts")).scalar_one()
     assert count == 0
+
+
+def test_rebuild_batches_versions_and_corrects_duplicate_index_rows():
+    with SessionLocal() as db:
+        for i in range(70):
+            article = Content(theme="重复测试", emotion="平静")
+            db.add(ContentVersion(content=article, version=1, title=f"标题{i}", kind="human_edit",
+                                  body_text=f"正文{i}", body_html="<p>正文</p>", content_hash=f"hash-{i}"))
+        db.commit()
+        statements = []
+
+        def capture(_conn, _cursor, sql, *_args):
+            statements.append(sql)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert rebuild_search_index(db) == 70
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert len(statements) <= 6
+        assert len(search_versions(db, "重复测试", limit=100)) == 70
+        db.execute(text("INSERT INTO content_search_fts SELECT * FROM content_search_fts LIMIT 1"))
+        db.commit()
+        ensure_search_index_current(db)
+        assert db.scalar(text("SELECT count(*) FROM content_search_fts")) == 70
+        db.execute(text("UPDATE content_search_fts SET version_id='missing' WHERE rowid = 1"))
+        db.commit()
+        ensure_search_index_current(db)
+        assert db.scalar(text("SELECT count(*) FROM content_search_fts WHERE version_id='missing'")) == 0
+        assert search_versions(db, "不存在的段落") == []

@@ -9,7 +9,7 @@ body:
     id: environment
     attributes:
       label: 运行环境
-      description: 项目版本或 commit、Windows、Python、Node.js 版本。
+      description: 请注明桌面版或源码网页版、项目版本或提交号、Windows 版本。源码网页版请附 Python 和 Node.js 版本。
     validations:
       required: true
   - type: textarea

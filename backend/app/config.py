@@ -1,14 +1,17 @@
 import hashlib
+import sys
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+DESKTOP_BUNDLE = bool(getattr(sys, "frozen", False))
 
 
 class Settings(BaseSettings):
-    app_name: str = "潮湿雨季"
+    app_name: str = "字里行间"
     host: str = "127.0.0.1"
     port: int = 8765
     data_dir: Path = ROOT_DIR / "data"
@@ -18,19 +21,19 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-v4-flash"
     deepseek_base_url: str = "https://api.deepseek.com"
     tavily_base_url: str = "https://api.tavily.com"
-    deepseek_api_key: str | None = None
-    openai_api_key: str | None = None
-    qwen_api_key: str | None = None
-    tavily_api_key: str | None = None
+    deepseek_api_key: str | None = Field(default=None, repr=False)
+    openai_api_key: str | None = Field(default=None, repr=False)
+    qwen_api_key: str | None = Field(default=None, repr=False)
+    tavily_api_key: str | None = Field(default=None, repr=False)
     image_generation_enabled: bool = False
     image_base_url: str = ""
     image_model: str = ""
-    image_api_key: str | None = None
+    image_api_key: str | None = Field(default=None, repr=False)
     image_timeout_seconds: float = 180.0
     ocr_mode: str = "windows"
     ocr_base_url: str = ""
     ocr_model: str = ""
-    ocr_api_key: str | None = None
+    ocr_api_key: str | None = Field(default=None, repr=False)
     request_timeout_seconds: float = 90.0
     test_mode: bool = False
 

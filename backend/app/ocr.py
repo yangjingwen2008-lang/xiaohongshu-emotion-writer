@@ -148,7 +148,7 @@ class WindowsOCRProvider:
 
 def recognize_bytes(provider: OCRProvider, data: bytes, suffix: str) -> OcrResult:
     # WinRT needs a closed, named file. Use a private directory per import on every OS.
-    with TemporaryDirectory(prefix="chaoshi-ocr-") as directory:
+    with TemporaryDirectory(prefix="zili-ocr-") as directory:
         image_path = Path(directory) / f"page{suffix}"
         image_path.write_bytes(data)
         return provider.recognize(image_path)

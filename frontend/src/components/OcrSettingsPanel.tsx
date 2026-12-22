@@ -1,6 +1,8 @@
+import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import { Check, ScanText } from 'lucide-react'
 import { request } from '../lib/api'
+import { ApiKeyInput } from './ApiKeyInput'
 import type { OcrMode, OcrProfile, OcrSetup } from '../types'
 
 const endpointExamples = {
@@ -32,7 +34,7 @@ export function OcrSettingsPanel() {
   async function apply(action: 'save' | 'test') {
     if (!draft || busy) return
     setBusy(action); setMessage(''); setError('')
-    const body = JSON.stringify({ mode: draft.mode, base_url: draft.base_url, model: draft.model, api_key: key || null })
+    const body = JSON.stringify({ mode: draft.mode, base_url: draft.base_url, model: draft.model, api_key: key.trim() || null })
     try {
       if (action === 'save') {
         show(await request<OcrSetup>('/setup/ocr', { method: 'POST', body }))
@@ -51,17 +53,15 @@ export function OcrSettingsPanel() {
     {error && <p role="alert" className="error-banner">{error}</p>}
     {draft ? <>
       <fieldset disabled={!!busy}>
-        <label>识别工具<select value={draft.mode} onChange={(e) => select(e.target.value as OcrMode)}>
-          <option value="windows">Windows 本地 OCR</option><option value="paddle">PaddleOCR</option>
-          <option value="openai">OpenAI 兼容视觉模型</option><option value="anthropic">Anthropic / Claude 视觉模型</option>
-        </select></label>
+        <label>识别工具<Select value={draft.mode} onChange={value => select(value as OcrMode)}
+        options={[{ value: 'windows', label: 'Windows 本地 OCR' }, { value: 'paddle', label: 'PaddleOCR' }, { value: 'openai', label: 'OpenAI 兼容视觉模型' }, { value: 'anthropic', label: 'Anthropic / Claude 视觉模型' }]} /></label>
         {draft.mode !== 'windows' && <>
           <label>识别服务地址<input type="url" required maxLength={1000} value={draft.base_url} placeholder={endpointExamples[draft.mode]}
             onChange={(e) => { setDraft({ ...draft, base_url: e.target.value }); setKey(''); setMessage('') }} /></label>
           {draft.mode !== 'paddle' && <label>视觉模型名称<input required maxLength={200} value={draft.model}
             onChange={(e) => { setDraft({ ...draft, model: e.target.value }); setMessage('') }} /></label>}
-          <label>识别 API 密钥<input type="password" maxLength={4096} autoComplete="new-password" value={key}
-            onChange={(e) => { setKey(e.target.value); setMessage('') }} placeholder={hasKey ? '已配置 · 留空沿用' : '无鉴权的服务可留空'} /></label>
+          <label>识别 API 密钥<ApiKeyInput value={key}
+            onChange={(value) => { setKey(value); setMessage(''); setError('') }} placeholder={hasKey ? '已配置 · 留空沿用' : '无鉴权的服务可留空'} /></label>
         </>}
       </fieldset>
       <div className="settings-actions">

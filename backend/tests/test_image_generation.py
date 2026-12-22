@@ -148,6 +148,19 @@ def test_failed_config_commit_never_sends_new_key_to_old_service(legacy, isolate
         assert provider.build_image_provider(db).config.base_url == "https://new.example/v1"
 
 
+def test_clearing_the_image_address_does_not_release_the_key_to_another_service(isolated):
+    client = TestClient(app)
+    config = {"enabled": True, "base_url": "https://first.example/v1", "model": "model", "api_key": "first-key"}
+    assert client.post("/api/setup/image", json=config).status_code == 200
+    assert client.post("/api/setup/image", json={"enabled": False, "base_url": ""}).status_code == 200
+    changed = {**config, "base_url": "https://second.example/v1", "api_key": "  "}
+    assert client.post("/api/setup/image", json=changed).status_code == 400
+    assert not client.get("/api/setup/image").json()["available"]
+    assert isolated["image"] == "first-key"
+    changed["api_key"] = "second-key"
+    assert client.post("/api/setup/image", json=changed).json()["available"]
+
+
 def test_credential_store_failure_preserves_existing_image_configuration(isolated, monkeypatch):
     client = TestClient(app)
     config = {"enabled": True, "base_url": "https://image.example/v1", "model": "model", "api_key": "old-key"}

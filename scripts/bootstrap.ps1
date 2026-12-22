@@ -30,7 +30,7 @@ try {
         Invoke-CheckedCommand 'npm.cmd' @('run', 'build') '构建前端'
     } finally { Pop-Location }
     Invoke-CheckedCommand $Python @('-m', 'alembic', 'upgrade', 'head') '升级数据库'
-    Write-Host '安装完成。双击 启动潮湿雨季.bat 即可使用。' -ForegroundColor Green
+    Write-Host '安装完成。双击 启动字里行间.bat 即可使用。' -ForegroundColor Green
 } catch {
     Write-Host "安装未完成：$($_.Exception.Message)" -ForegroundColor Red
     exit 1

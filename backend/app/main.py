@@ -1,20 +1,23 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
+from .analytics_reports import AnalyticsReportError
 from .api import router
-from .config import ROOT_DIR, settings
+from .config import DESKTOP_BUNDLE, ROOT_DIR, settings
 from .database import Base, SessionLocal, engine
+from .diff_memory import DiffMemoryError
+from .editorial_constitution import EditorialConstitutionError
 from .logging_config import configure_logging
 from .local_access import DEV_ORIGINS, LocalAccessMiddleware
 from .memory_retrieval import ensure_search_index_current
-from .plugin_security import load_builtin_manifests, tool_registry
+from .orchestrator import WorkflowError
+from .plugin_security import PluginSecurityError, load_builtin_manifests, tool_registry
+from .style_training import StyleTrainingError
 from . import models  # noqa: F401
 
 
@@ -30,7 +33,20 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="潮湿雨季 API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title=f"{settings.app_name} API", version="0.2.4", lifespan=lifespan,
+              openapi_url=None if DESKTOP_BUNDLE else "/openapi.json")
+
+
+# Only domain exceptions with the same public error contract belong here.
+# Endpoints with a different status (e.g. a missing cover) translate it locally.
+@app.exception_handler(WorkflowError)
+@app.exception_handler(PluginSecurityError)
+@app.exception_handler(StyleTrainingError)
+@app.exception_handler(EditorialConstitutionError)
+@app.exception_handler(DiffMemoryError)
+@app.exception_handler(AnalyticsReportError)
+async def business_error(_request, exc: Exception):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)
@@ -52,7 +68,7 @@ app.add_middleware(LocalAccessMiddleware)
 app.include_router(router)
 
 frontend_dist = ROOT_DIR / "frontend" / "dist"
-if frontend_dist.exists():
+if not DESKTOP_BUNDLE and frontend_dist.exists():
     assets = frontend_dist / "assets"
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")

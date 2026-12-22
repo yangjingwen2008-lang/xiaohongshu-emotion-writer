@@ -1,3 +1,4 @@
+import { Select } from '../components/Select'
 import { useArchive } from '../lib/archive'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, FileText, Search, Star, List, LayoutGrid, X, Plus } from 'lucide-react'
@@ -36,8 +37,10 @@ export function ContentLibrary({ contents, onOpen, goHome }: { contents: Content
     </div>
     <div className="library-filters">
       <button className={`ghost favorite-filter ${onlyStarred ? 'active' : ''}`} aria-pressed={onlyStarred} onClick={() => setOnlyStarred(!onlyStarred)}><Star size={15} />收藏</button>
-      <label>情绪<select value={emotion} onChange={(e) => setEmotion(e.target.value)}><option value="">全部情绪</option>{emotions.map((item) => <option key={item}>{item}</option>)}</select></label>
-      <label>排序<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="recent">最近更新</option><option value="oldest">最早更新</option><option value="title">标题顺序</option></select></label>
+      <label>情绪<Select value={emotion} onChange={setEmotion}
+        options={[{ value: '', label: '全部情绪' }, ...emotions.map(item => ({ value: item, label: item }))]} /></label>
+      <label>排序<Select value={sort} onChange={setSort}
+        options={[{ value: 'recent', label: '最近更新' }, { value: 'oldest', label: '最早更新' }, { value: 'title', label: '标题顺序' }]} /></label>
       <div className="view-switch" role="group" aria-label="内容视图"><button className="icon-button" aria-label="列表视图" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={18} /></button><button className="icon-button" aria-label="卡片视图" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={18} /></button></div>
     </div>
     <div className={hasFilters ? 'library-result-summary' : 'visually-hidden'}><span role="status">显示 {filtered.length} / {contents.length} 篇</span>{hasFilters && <button className="text-button" onClick={reset}>清除筛选</button>}</div>

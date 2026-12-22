@@ -1,0 +1,231 @@
+/* The title page follows the desk's type, paper, ink and control styles. */
+html:has(.folio) { scrollbar-gutter: auto; }
+.folio {
+  color: var(--ink);
+  background: var(--canvas);
+}
+.folio-page {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, 1760px);
+  min-height: max(420px, 100svh);
+  margin-inline: auto;
+  padding: max(5.6svh, env(safe-area-inset-top)) max(7vw, env(safe-area-inset-right))
+    max(5.6svh, env(safe-area-inset-bottom)) max(7vw, env(safe-area-inset-left));
+}
+.folio::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: url('../assets/paper-grain.png');
+  opacity: .68;
+}
+.folio-header, .folio-imprint, .folio-date, .folio-footer, .cover-invitation {
+  display: flex;
+  align-items: center;
+}
+.folio-header { justify-content: space-between; min-height: 48px; }
+.folio-imprint { gap: 12px; font: 500 17px/1.4 var(--text); letter-spacing: .1em; }
+.folio-imprint .rain-mark { width: 44px; height: 44px; margin-left: -4px; }
+.folio-date { gap: 14px; color: var(--muted); font: 400 14px/1.5 var(--text); }
+.folio-date span { font: 500 16px/1.5 var(--display); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.folio-date span::after { content: ""; display: inline-block; width: 24px; height: 1px; margin: 0 0 .32em 14px; background: #b9ae9e; }
+
+.folio-spread {
+  display: grid;
+  grid-template-columns: 1.06fr 1fr;
+  align-items: center;
+  gap: 2.8vw;
+  padding-inline: 2.4%;
+}
+.folio-copy { width: max-content; padding-bottom: 2.8svh; }
+.folio-name {
+  display: flex;
+  overflow: clip;
+  margin-inline-start: -.037em;
+  font: 500 min(9.55vw, 15.8svh, 160px)/1.22 var(--display);
+  letter-spacing: -.064em;
+}
+.folio-name span { transform-origin: 10% 80%; }
+.folio-line {
+  margin: clamp(22px, 4.5svh, 50px) 0 0 .1em;
+  font: 500 clamp(20px, min(2.05vw, 3.4svh), 34px)/1.7 var(--display);
+  color: var(--body);
+  letter-spacing: .065em;
+  white-space: nowrap;
+}
+.folio .folio-line:focus { outline: none; }
+.folio-line span { position: relative; }
+.folio-pencil {
+  position: absolute;
+  left: -5%;
+  top: calc(100% - .09em);
+  width: 111%;
+  stroke: var(--coral);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.folio-print {
+  justify-self: center;
+  display: block;
+  width: min(100%, 62svh, 660px);
+  overflow: visible;
+  color: #302c26;
+}
+.print-stalk { color: #312f28; }
+.print-ring, .print-drop, .print-leaf { transform-box: fill-box; }
+.print-ring, .print-drop { transform-origin: center; }
+.print-ring { vector-effect: non-scaling-stroke; }
+.print-left { transform-origin: right bottom; }
+.print-right { transform-origin: left bottom; }
+.print-flower, .print-petal { transform-origin: 205px 252px; }
+
+.folio-footer { gap: clamp(18px, 2vw, 36px); min-height: 48px; }
+.folio-signature {
+  font: italic 400 clamp(21px, 1.75vw, 32px)/1.25 "Times New Roman", Georgia, serif;
+  font-synthesis: style;
+  color: #3b3732;
+  letter-spacing: -.045em;
+}
+.folio-rule { position: relative; flex: 1; height: 1px; background: #cec6b8; }
+.folio-rule::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #756e63;
+  transform-origin: left center;
+}
+.folio-footer button { min-height: 46px; touch-action: manipulation; }
+.folio-footer .paper-link { color: #5b554d; padding-inline: 6px; gap: 12px; }
+.folio-footer .paper-link:hover { color: var(--coral-pressed); }
+.cover-invitation { gap: 22px; animation: paper-arrive var(--motion-arrive) var(--settle) backwards; }
+.cover-invitation .primary { gap: 22px; padding-inline: 20px; }
+
+@media (max-aspect-ratio: 4/5), (max-width: 740px) and (orientation: portrait) {
+  .folio-page {
+    min-height: max(520px, 100svh);
+    padding: max(4.5svh, env(safe-area-inset-top)) 7vw max(4.5svh, env(safe-area-inset-bottom));
+  }
+  .folio-spread { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 2svh; padding: 7.4svh 0 0; }
+  .folio-copy { padding: 0 0 0 3%; }
+  .folio-name { font-size: min(18.2vw, 10.3svh); }
+  .folio-line { font-size: clamp(17px, min(4.75vw, 2.75svh), 28px); margin-top: 1.75svh; }
+  .folio-print { width: min(84vw, 41.8svh); justify-self: end; margin-right: 2%; }
+}
+@media (max-width: 600px) {
+  .folio-imprint { gap: 7px; font-size: 14px; letter-spacing: .04em; }
+  .folio-imprint .rain-mark { width: 33px; height: 33px; }
+  .folio-date { gap: 8px; font-size: 12px; }
+  .folio-date span { font-size: 13px; letter-spacing: 0; }
+  .folio-date span::after { width: 13px; margin-left: 8px; }
+  .folio-footer { gap: 14px; }
+  .folio[data-page=cover] .folio-signature { display: none; }
+  .cover-invitation { gap: 12px; }
+  .cover-invitation .primary { padding-inline: 16px; gap: 16px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 580px) {
+  .folio-page { min-height: max(310px, 100svh); padding-block: 3.8svh; padding-inline: 6vw; }
+  .folio-spread { padding: 0; }
+  .folio-name { font-size: min(10vw, 16.5svh); }
+  .folio-line { font-size: clamp(14px, 2.8vw, 18px); margin-top: 2svh; }
+  .folio-print { width: min(42vw, 53svh); }
+  .folio-header, .folio-footer { min-height: 38px; }
+  .folio-imprint { font-size: 14px; }
+  .folio-imprint .rain-mark { width: 32px; height: 32px; }
+  .folio-signature { font-size: 19px; }
+}
+
+/* The unanimated styles are the finished print, so skipping never leaves
+   an unfinished page. All three entry points share the same timeline. */
+.folio:not([data-page=cover]) {
+  --beat: var(--rain-duration);
+  --spread: cubic-bezier(.21, .72, .24, 1);
+
+  .folio-name span {
+    animation: folio-type calc(.23 * var(--beat)) var(--settle)
+      calc((.018 + .04 * var(--letter)) * var(--beat)) backwards;
+  }
+  .folio-line { animation: folio-phrase calc(.24 * var(--beat)) var(--settle) calc(.28 * var(--beat)) backwards; }
+  .print-drop { animation: folio-fall var(--beat) linear; }
+  .print-ring {
+    animation: folio-ripple calc(.425 * var(--beat)) var(--spread)
+      calc((.18 + .014 * var(--ring)) * var(--beat)) backwards;
+  }
+  .print-stem, .folio-pencil path {
+    stroke-dasharray: 1;
+    animation: folio-draw calc(.225 * var(--beat)) cubic-bezier(.39, .13, .48, .9) calc(.185 * var(--beat)) backwards;
+  }
+  .print-leaf {
+    --fold: 36deg;
+    animation: folio-leaf calc(.235 * var(--beat)) var(--spread) calc(.275 * var(--beat)) backwards;
+  }
+  .print-right { --fold: -30deg; animation-delay: calc(.295 * var(--beat)); }
+  .print-flower { animation: folio-bloom calc(.45 * var(--beat)) cubic-bezier(.27, .47, .28, 1) calc(.34 * var(--beat)) backwards; }
+  .print-petal {
+    --tilt: -12deg;
+    animation: folio-unfold calc(.36 * var(--beat)) cubic-bezier(.32, .28, .2, 1) calc(.34 * var(--beat)) backwards;
+  }
+  .print-heart { --tilt: 6deg; animation-delay: calc(.365 * var(--beat)); }
+  .print-front { --tilt: 8deg; animation-duration: calc(.39 * var(--beat)); }
+  .print-rain { animation: folio-rain calc(.28 * var(--beat)) var(--settle) calc(.425 * var(--beat)) backwards; }
+  .folio-pencil path {
+    animation-duration: calc(.19 * var(--beat));
+    animation-delay: calc(.63 * var(--beat));
+    animation-timing-function: cubic-bezier(.45, 0, .16, 1);
+  }
+  .folio-rule::after { animation: folio-measure var(--beat) linear; }
+}
+.folio[data-page=brand] .folio-page { animation: folio-close var(--rain-duration) ease-in forwards; }
+
+@keyframes folio-type {
+  from { opacity: 0; transform: translateY(94%) rotate(4deg); }
+  70% { opacity: 1; }
+}
+@keyframes folio-phrase {
+  from { opacity: 0; transform: translateY(.6em); }
+}
+@keyframes folio-fall {
+  0% { transform: translateY(-366px) scale(.85, 1.1); animation-timing-function: cubic-bezier(.38, 0, .77, .44); }
+  18% { transform: translateY(0) scale(.72, 1.65); }
+  20% { transform: scale(1.52, .54); animation-timing-function: var(--settle); }
+  26%, 100% { transform: none; }
+}
+@keyframes folio-ripple {
+  from { opacity: 0; transform: scale(.07); }
+  25% { opacity: .78; }
+  to { transform: none; }
+}
+@keyframes folio-draw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  2% { opacity: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes folio-leaf {
+  from { opacity: 0; transform: rotate(var(--fold)) scale(.01); }
+  6% { opacity: 1; }
+  68% { transform: rotate(calc(-.08 * var(--fold))) scale(.97, 1.02); }
+}
+@keyframes folio-bloom {
+  from { transform: rotate(18deg) scale(.045, .065); }
+  65% { transform: rotate(-2.5deg) scale(.99, 1.015); }
+  to { transform: none; }
+}
+@keyframes folio-unfold {
+  from { transform: rotate(var(--tilt)) scale(.26, .82); opacity: 0; }
+  9% { opacity: 1; }
+  to { transform: none; }
+}
+@keyframes folio-rain {
+  from { transform: translateY(-55px); opacity: 0; }
+}
+@keyframes folio-measure {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes folio-close {
+  0%, 92% { opacity: 1; }
+  100% { opacity: 0; }
+}

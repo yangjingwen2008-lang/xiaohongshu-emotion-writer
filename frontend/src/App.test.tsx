@@ -69,6 +69,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/setup/status')) return { ok: true, json: async () => ({ deepseek_configured: true, tavily_configured: true, deepseek_model: 'deepseek-v4-flash' }) } as Response
+      if (url.includes('/trends/sections')) return { ok: true, json: async () => ({ options: ['情感关系'], selected: ['情感关系'], limit: 3, deepseek_platforms: ['微博', 'X', '今日头条', '抖音'] }) } as Response
       if (url.includes('/trends/refresh')) return { ok: false, json: async () => ({ detail: message }) } as Response
       if (url.includes('/trends/runs')) return { ok: true, json: async () => ([{ id: 'failed-run', status: 'failed', provider: 'tavily', query_count: 3, source_count: 15, candidate_count: 0, data_status: 'data_insufficient', error_summary: message, started_at: '2026-07-16T12:48:10Z' }]) } as Response
       if (url.includes('/trends/schedule/status')) return { ok: true, json: async () => ({ supported: true, installed: false, times: ['09:00', '20:00'] }) } as Response

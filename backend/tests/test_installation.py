@@ -11,15 +11,21 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_migrations_use_configured_data_directory_and_are_repeatable(tmp_path):
+@pytest.mark.parametrize('legacy', [False, True])
+def test_migrations_use_configured_data_directory_and_are_repeatable(tmp_path, legacy):
     data = tmp_path / 'isolated data'
+    data.mkdir()
+    database = data / ('chaoshi_yuji.db' if legacy else 'zili_hangjian.db')
+    if legacy:
+        database.touch()
     env = dict(os.environ, XR_DATA_DIR=str(data), XR_LOG_DIR=str(tmp_path / 'logs'),
                XR_UPLOAD_DIR=str(tmp_path / 'uploads'), XR_EXPORT_DIR=str(tmp_path / 'exports'))
     for _ in range(2):
         result = subprocess.run([sys.executable, '-m', 'alembic', 'upgrade', 'head'], cwd=ROOT,
                                 env=env, capture_output=True, text=True, errors='replace')
         assert result.returncode == 0, result.stderr
-    with closing(sqlite3.connect(data / 'chaoshi_yuji.db')) as db:
+    assert list(data.glob('*.db')) == [database]
+    with closing(sqlite3.connect(database)) as db:
         assert db.execute('SELECT version_num FROM alembic_version').fetchone()
         assert db.execute("SELECT name FROM sqlite_master WHERE name='contents'").fetchone()
 

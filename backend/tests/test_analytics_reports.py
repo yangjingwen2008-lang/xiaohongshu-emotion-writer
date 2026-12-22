@@ -155,6 +155,40 @@ async def test_single_report_is_snapshot_idempotent_and_only_confirmed_suggestio
 
 
 @pytest.mark.asyncio
+async def test_period_boundaries_preserve_snapshot_order_and_full_single_report():
+    with SessionLocal() as db:
+        publication = create_publication_with_snapshots(db)
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        first, third = publication.snapshots
+        first.captured_at = start + timedelta(days=1) - timedelta(microseconds=1)
+        third.captured_at = start
+        seventh = AnalyticsSnapshot(publication=publication, day_offset=7, captured_at=start + timedelta(days=1))
+        db.add(seventh)
+        db.commit()
+        provider = FakeAnalyticsProvider()
+        weekly = await generate_report(db, provider, "weekly", period_start=start.date(), period_end=start.date())
+        assert weekly.input_snapshot_ids == [first.id, third.id]
+        single = await generate_report(db, provider, "single", publication.id)
+        assert single.input_snapshot_ids == [first.id, third.id, seventh.id]
+
+
+@pytest.mark.asyncio
+async def test_same_publication_time_keeps_report_order_even_with_different_snapshot_days():
+    with SessionLocal() as db:
+        first = create_publication_with_snapshots(db, title="先录入")
+        second = create_publication_with_snapshots(db, title="后录入")
+        second.published_at = first.published_at
+        day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        first.snapshots[1].captured_at = second.snapshots[0].captured_at = day
+        first.snapshots[0].captured_at = second.snapshots[1].captured_at = day - timedelta(days=1)
+        expected = [first.snapshots[1].id, second.snapshots[0].id]
+        db.commit()
+        report = await generate_report(db, FakeAnalyticsProvider(), "weekly",
+                                       period_start=day.date(), period_end=day.date())
+        assert report.input_snapshot_ids == expected
+
+
+@pytest.mark.asyncio
 async def test_weekly_report_uses_only_snapshots_in_range_and_dismiss_preserves_history():
     provider = FakeAnalyticsProvider()
     with SessionLocal() as db:

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from backend.app.api import get_analytics_llm_provider
 from backend.app.comments import CommentError, delete_comment, generate_reply_suggestion, list_comments, save_comments
@@ -10,7 +10,7 @@ from backend.app.database import Base, SessionLocal, engine
 from backend.app.main import app
 from backend.app.models import CommentReplySuggestion, Content, Publication
 from backend.app.providers import ProviderResult
-from backend.app.schemas import CommentInput
+from backend.app.schemas import CommentInput, CommentRecordView
 
 
 client = TestClient(app)
@@ -56,6 +56,38 @@ def create_publication(db) -> Publication:
     db.commit()
     db.refresh(publication)
     return publication
+
+
+def test_batch_preserves_order_existing_replies_and_bounded_queries():
+    with SessionLocal() as db:
+        publication = create_publication(db)
+        existing = save_comments(db, publication.id, [CommentInput(text="旧 评论")],
+                                 source_type="paste", confirm=True)[0]
+        db.add(CommentReplySuggestion(comment_id=existing.id, status="generated", input_hash="test",
+                                      prompt_version="v1", payload={"reply_text": "谢谢"}))
+        db.commit()
+        publication_id = publication.id
+        old_id = existing.id
+
+    batch = [CommentInput(text=f"第 {i} 条") for i in range(48)]
+    batch.insert(1, CommentInput(text=" 旧  评论 "))
+    batch.append(CommentInput(text="旧 评论"))
+    statements = []
+
+    def count_sql(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    with SessionLocal() as db:
+        event.listen(engine, "before_cursor_execute", count_sql)
+        try:
+            rows = save_comments(db, publication_id, batch, source_type="screenshot", confirm=True)
+            views = [CommentRecordView.model_validate(row) for row in rows]
+        finally:
+            event.remove(engine, "before_cursor_execute", count_sql)
+        assert [v.comment_text for v in views] == [" ".join(item.text.split()) for item in batch[:-1]]
+        assert views[1].id == old_id and views[1].source_type == "paste"
+        assert views[1].reply_suggestions[0].payload["reply_text"] == "谢谢"
+        assert len(statements) <= 5
 
 
 @pytest.mark.asyncio

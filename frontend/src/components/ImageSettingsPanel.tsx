@@ -2,16 +2,21 @@ import { useCallback, useEffect, useState } from 'react'
 import { Check, LoaderCircle } from 'lucide-react'
 import type { ImageSetup } from '../types'
 import { request } from '../lib/api'
+import { ApiKeyInput } from './ApiKeyInput'
 
 export function ImageSettingsPanel() {
   const [config, setConfig] = useState<ImageSetup | null>(null)
+  const [savedUrl, setSavedUrl] = useState('')
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const load = useCallback(async () => {
     setError('')
-    try { setConfig(await request<ImageSetup>('/setup/image')) }
+    try {
+      const next = await request<ImageSetup>('/setup/image')
+      setConfig(next); setSavedUrl(next.base_url)
+    }
     catch (cause) { setError((cause as Error).message) }
   }, [])
   useEffect(() => { void Promise.resolve().then(load) }, [load])
@@ -23,9 +28,9 @@ export function ImageSettingsPanel() {
     try {
       const next = await request<ImageSetup>('/setup/image', { method: 'POST', body: JSON.stringify({
         enabled: config.enabled, base_url: config.base_url, model: config.model,
-        timeout_seconds: config.timeout_seconds, api_key: key || null,
+        timeout_seconds: config.timeout_seconds, api_key: key.trim() || null,
       }) })
-      setConfig(next); setKey(''); setMessage('图像配置已保存。')
+      setConfig(next); setSavedUrl(next.base_url); setKey(''); setMessage('图像配置已保存。')
     } catch (cause) { setError((cause as Error).message) }
     finally { setBusy(false) }
   }
@@ -35,11 +40,13 @@ export function ImageSettingsPanel() {
     {error && <p className="error-banner" role="alert">{error}</p>}
     {config?.configuration_error && <p className="error-banner" role="alert">{config.configuration_error}</p>}
     {!config ? <button type="button" className="ghost" onClick={() => void load()}>重新读取图像配置</button> : <>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} onChange={() => { setMessage(''); setError('') }}>
         <label className="image-toggle"><input type="checkbox" checked={config.enabled} onChange={(e) => setConfig({ ...config, enabled: e.target.checked })} />启用图像生成</label>
-        <label>图像 API Base URL<input type="url" required={config.enabled} maxLength={1000} value={config.base_url} onChange={(e) => setConfig({ ...config, base_url: e.target.value })} placeholder="https://服务地址/v1" /></label>
+        <label>图像 API Base URL<input type="url" required={config.enabled} maxLength={1000} value={config.base_url} onChange={(e) => {
+          setConfig({ ...config, base_url: e.target.value }); setKey('')
+        }} placeholder="https://服务地址/v1" /></label>
         <label>图像模型名称<input required={config.enabled} maxLength={120} value={config.model} onChange={(e) => setConfig({ ...config, model: e.target.value })} placeholder="填写服务支持的图像模型名称" /></label>
-        <label>图像 API 密钥<input type="password" autoComplete="new-password" maxLength={4096} value={key} onChange={(e) => setKey(e.target.value)} placeholder={config.key_configured ? '已配置 · 留空保留原密钥' : '本地输入'} /></label>
+        <label>图像 API 密钥<ApiKeyInput value={key} onChange={setKey} placeholder={config.key_configured && config.base_url.replace(/\/+$/, '') === savedUrl && savedUrl ? '已配置 · 留空保留原密钥' : '本地输入'} /></label>
         <label>生成超时（秒）<input type="number" min={30} max={600} required value={config.timeout_seconds} onChange={(e) => setConfig({ ...config, timeout_seconds: Number(e.target.value) })} /></label>
       </fieldset>
       <button className="primary" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}保存图像配置</button>

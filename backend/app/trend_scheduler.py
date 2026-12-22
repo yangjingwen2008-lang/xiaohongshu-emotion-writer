@@ -7,8 +7,8 @@ from .config import ROOT_DIR
 
 
 TASKS = {
-    "09:00": "潮湿雨季-热点刷新-0900",
-    "20:00": "潮湿雨季-热点刷新-2000",
+    "09:00": "字里行间-热点刷新-0900",
+    "20:00": "字里行间-热点刷新-2000",
 }
 
 
@@ -46,13 +46,24 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _legacy_task(name: str) -> str:
+    # Keep the archive and Desktop suffixes when looking up pre-rename schedules.
+    return name.replace("字里行间-", "潮湿雨季-", 1)
+
+
+def _installed_task(name: str) -> str | None:
+    for candidate in (name, _legacy_task(name)):
+        if _run(["schtasks.exe", "/Query", "/TN", candidate]).returncode == 0:
+            return candidate
+    return None
+
+
 def schedule_status(archive: str = "default") -> dict:
     if not _supported():
         return {"supported": False, "installed": False, "times": list(TASKS), "tasks": []}
     tasks = []
     for time_value, name in _tasks(archive).items():
-        result = _run(["schtasks.exe", "/Query", "/TN", name])
-        tasks.append({"name": name, "time": time_value, "installed": result.returncode == 0})
+        tasks.append({"name": name, "time": time_value, "installed": _installed_task(name) is not None})
     return {
         "supported": True,
         "installed": all(item["installed"] for item in tasks),
@@ -66,7 +77,8 @@ def uninstall_schedule(archive: str = "default") -> dict:
     if not _supported():
         raise TrendSchedulerError("Windows 任务计划程序仅在 Windows 本机可用")
     for name in _tasks(archive).values():
-        _run(["schtasks.exe", "/Delete", "/F", "/TN", name])
+        for candidate in (name, _legacy_task(name)):
+            _run(["schtasks.exe", "/Delete", "/F", "/TN", candidate])
     return schedule_status(archive)
 
 
@@ -75,6 +87,8 @@ def install_schedule(archive: str = "default") -> dict:
         raise TrendSchedulerError("Windows 任务计划程序仅在 Windows 本机可用")
     created: list[str] = []
     for time_value, name in _tasks(archive).items():
+        # Update an existing task in place to avoid duplicate scheduled model calls.
+        name = _installed_task(name) or name
         result = _run(
             [
                 "schtasks.exe",

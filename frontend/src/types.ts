@@ -38,12 +38,13 @@ export type SetupStatus = {
   price_source?: string | null
 }
 
+export type TrendSections = { options: string[]; selected: string[]; limit: number; deepseek_platforms?: string[] }
 export type TrendCandidate = {
   id: string
   title: string
   emotion: string
   source_platforms: string[]
-  source_links: Array<{ title: string; url: string; platform: string }>
+  source_links: Array<{ title: string; url: string; platform: string; sections?: string[]; engines?: string[]; published_at?: string | null }>
   trend_signal: string
   trend_basis: string
   female_emotional_angle: string

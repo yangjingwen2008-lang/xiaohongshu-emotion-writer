@@ -89,7 +89,7 @@ def _pdf_page(page: pdfium.PdfPage, scan: Path) -> str | Path:
 
 
 def _pdf_text(data: bytes, get_provider: Callable[[], OCRProvider]) -> str:
-    with TemporaryDirectory(prefix="chaoshi-pdf-") as directory:
+    with TemporaryDirectory(prefix="zili-pdf-") as directory:
         pages: list[str | Path] = []
         try:
             with PDF_LOCK, pdfium.PdfDocument(data) as document:

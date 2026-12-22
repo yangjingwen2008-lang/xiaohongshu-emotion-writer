@@ -3,11 +3,12 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from ..content_queries import visible_artifacts
 from ..database import get_db
 from ..models import Artifact, Content, ContentVersion, ExternalCheckRun, ManualOriginalitySource
-from ..orchestrator import WorkflowError, WorkflowOrchestrator
+from ..orchestrator import WorkflowOrchestrator
 from ..schemas import ArtifactView, ContentCreate, ContentDetail, ContentSummary, DetailSelection, DraftUpdate, ManualOriginalitySourceCreate, ManualOriginalitySourceView, PlanSelection, SubmitReviewRequest
-from .dependencies import _workflow_error
+from .dependencies import require_content
 
 
 router = APIRouter()
@@ -27,14 +28,26 @@ def list_contents(db: Session = Depends(get_db)) -> list[Content]:
     return list(db.scalars(select(Content).order_by(Content.updated_at.desc())))
 
 
+@router.patch("/contents/{content_id}/idea", response_model=ContentSummary)
+def revise_idea(content_id: str, payload: ContentCreate, db: Session = Depends(get_db)) -> Content:
+    return WorkflowOrchestrator(db).revise_idea(content_id, **payload.model_dump())
+
+
+@router.post("/contents/{content_id}/workflow/branch", response_model=ContentSummary)
+def branch_draft(content_id: str, payload: PlanSelection | DetailSelection, db: Session = Depends(get_db)) -> Content:
+    flow = WorkflowOrchestrator(db)
+    target = flow.branch(content_id, keep_plan=isinstance(payload, DetailSelection))
+    if isinstance(payload, PlanSelection):
+        flow.select_plan(target.id, payload.plan_id)
+    else:
+        flow.select_detail(target.id, payload.mode, payload.detail)
+    return target
+
+
 @router.get("/contents/{content_id}", response_model=ContentDetail)
 def get_content(content_id: str, db: Session = Depends(get_db)) -> ContentDetail:
-    content = db.get(Content, content_id)
-    if not content:
-        raise HTTPException(status_code=404, detail="文章不存在")
-    artifacts = list(
-        db.scalars(select(Artifact).where(Artifact.content_id == content_id).order_by(Artifact.created_at.asc()))
-    )
+    content = require_content(db, content_id)
+    artifacts = visible_artifacts(db, content)
     return ContentDetail(
         **ContentSummary.model_validate(content).model_dump(),
         extra_requirements=content.extra_requirements,
@@ -46,25 +59,15 @@ def get_content(content_id: str, db: Session = Depends(get_db)) -> ContentDetail
 
 @router.get("/contents/{content_id}/versions")
 def list_versions(content_id: str, db: Session = Depends(get_db)) -> list[dict]:
-    versions = list(
-        db.scalars(
-            select(ContentVersion)
-            .where(ContentVersion.content_id == content_id)
-            .order_by(ContentVersion.version.desc())
+    query = (
+        select(
+            ContentVersion.id, ContentVersion.version, ContentVersion.kind, ContentVersion.title,
+            ContentVersion.body_html, ContentVersion.body_text, ContentVersion.created_at,
         )
+        .where(ContentVersion.content_id == content_id)
+        .order_by(ContentVersion.version.desc())
     )
-    return [
-        {
-            "id": item.id,
-            "version": item.version,
-            "kind": item.kind,
-            "title": item.title,
-            "body_html": item.body_html,
-            "body_text": item.body_text,
-            "created_at": item.created_at,
-        }
-        for item in versions
-    ]
+    return [dict(row) for row in db.execute(query).mappings()]
 
 
 @router.get(
@@ -72,8 +75,7 @@ def list_versions(content_id: str, db: Session = Depends(get_db)) -> list[dict]:
     response_model=list[ManualOriginalitySourceView],
 )
 def list_originality_sources(content_id: str, db: Session = Depends(get_db)) -> list[ManualOriginalitySource]:
-    if not db.get(Content, content_id):
-        raise HTTPException(status_code=404, detail="文章不存在")
+    require_content(db, content_id)
     return list(
         db.scalars(
             select(ManualOriginalitySource)
@@ -94,8 +96,7 @@ def add_originality_source(
 ) -> ManualOriginalitySource:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要确认后才能保存手工补充来源")
-    if not db.get(Content, content_id):
-        raise HTTPException(status_code=404, detail="文章不存在")
+    require_content(db, content_id)
     value = payload.source_value.strip()
     if payload.source_type == "url":
         parsed = urlparse(value)
@@ -116,8 +117,7 @@ def add_originality_source(
 
 @router.get("/contents/{content_id}/external-checks")
 def list_external_checks(content_id: str, db: Session = Depends(get_db)) -> list[dict]:
-    if not db.get(Content, content_id):
-        raise HTTPException(status_code=404, detail="文章不存在")
+    require_content(db, content_id)
     records = list(
         db.scalars(
             select(ExternalCheckRun)
@@ -148,68 +148,44 @@ def list_external_checks(content_id: str, db: Session = Depends(get_db)) -> list
 
 @router.post("/contents/{content_id}/workflow/plans", response_model=ArtifactView)
 async def generate_plans(content_id: str, db: Session = Depends(get_db)) -> Artifact:
-    try:
-        return await WorkflowOrchestrator(db).generate_plans(content_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return await WorkflowOrchestrator(db).generate_plans(content_id)
 
 
 @router.post("/contents/{content_id}/workflow/select-plan", response_model=ArtifactView)
 def select_plan(content_id: str, payload: PlanSelection, db: Session = Depends(get_db)) -> Artifact:
-    try:
-        return WorkflowOrchestrator(db).select_plan(content_id, payload.plan_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return WorkflowOrchestrator(db).select_plan(content_id, payload.plan_id)
 
 
 @router.post("/contents/{content_id}/workflow/detail-question", response_model=ArtifactView)
 async def detail_question(content_id: str, db: Session = Depends(get_db)) -> Artifact:
-    try:
-        return await WorkflowOrchestrator(db).generate_detail_question(content_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return await WorkflowOrchestrator(db).generate_detail_question(content_id)
 
 
 @router.post("/contents/{content_id}/workflow/select-detail", response_model=ArtifactView)
 def select_detail(content_id: str, payload: DetailSelection, db: Session = Depends(get_db)) -> Artifact:
-    try:
-        return WorkflowOrchestrator(db).select_detail(content_id, payload.mode, payload.detail)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return WorkflowOrchestrator(db).select_detail(content_id, payload.mode, payload.detail)
 
 
 @router.post("/contents/{content_id}/workflow/draft", response_model=ArtifactView)
 async def generate_draft(content_id: str, db: Session = Depends(get_db)) -> Artifact:
-    try:
-        return await WorkflowOrchestrator(db).generate_draft(content_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return await WorkflowOrchestrator(db).generate_draft(content_id)
 
 
 @router.patch("/contents/{content_id}/draft")
 def save_draft(content_id: str, payload: DraftUpdate, db: Session = Depends(get_db)) -> dict:
-    try:
-        version = WorkflowOrchestrator(db).save_human_edit(
-            content_id, payload.title, payload.body_html, payload.body_text
-        )
-        return {"saved": True, "version": version.version, "version_id": version.id}
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    version = WorkflowOrchestrator(db).save_human_edit(
+        content_id, payload.title, payload.body_html, payload.body_text
+    )
+    return {"saved": True, "version": version.version, "version_id": version.id}
 
 
 @router.post("/contents/{content_id}/quality", response_model=list[ArtifactView])
 async def run_quality(content_id: str, db: Session = Depends(get_db)) -> list[Artifact]:
-    try:
-        return await WorkflowOrchestrator(db).run_quality_reviews(content_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return await WorkflowOrchestrator(db).run_quality_reviews(content_id)
 
 
 @router.post("/contents/{content_id}/submit-review", response_model=ContentSummary)
 def submit_review(content_id: str, payload: SubmitReviewRequest, db: Session = Depends(get_db)) -> Content:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要人工确认提交")
-    try:
-        return WorkflowOrchestrator(db).submit_review(content_id)
-    except WorkflowError as exc:
-        raise _workflow_error(exc) from exc
+    return WorkflowOrchestrator(db).submit_review(content_id)

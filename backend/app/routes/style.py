@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import DiffMemoryCandidate, EditorialConstitutionVersion, StyleProfileVersion, StyleTrainingProposal
 from ..schemas import DiffMemoryCandidateView, DiffMemoryDecisionRequest, EditorialConstitutionRollbackRequest, EditorialConstitutionUpdateRequest, EditorialConstitutionView, StyleProfileRollbackRequest, StyleProfileUpdateRequest, StyleProfileView, StyleTrainingProposalView, StyleTrainingRequest
-from ..style_training import INITIAL_STYLE_PROFILE, StyleTrainingError, analyze_style, current_profile, decide_proposal, list_profile_versions, rollback_profile, update_profile
-from ..diff_memory import DiffMemoryError, decide_diff_candidate, list_diff_candidates
-from ..editorial_constitution import INITIAL_EDITORIAL_CONSTITUTION, EditorialConstitutionError, current_constitution, list_constitution_versions, rollback_constitution, update_constitution
+from ..style_training import INITIAL_STYLE_PROFILE, analyze_style, current_profile, decide_proposal, list_profile_versions, rollback_profile, update_profile
+from ..diff_memory import decide_diff_candidate, list_diff_candidates
+from ..editorial_constitution import INITIAL_EDITORIAL_CONSTITUTION, current_constitution, list_constitution_versions, rollback_constitution, update_constitution
 
 
 router = APIRouter()
@@ -69,10 +69,7 @@ def import_reference_file(file: UploadFile = File(...), db: Session = Depends(ge
 async def analyze_reference_article(
     payload: StyleTrainingRequest, db: Session = Depends(get_db)
 ) -> StyleTrainingProposal:
-    try:
-        return await analyze_style(db, payload.article, payload.source_type)
-    except StyleTrainingError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await analyze_style(db, payload.article, payload.source_type)
 
 
 @router.get("/style-training/proposals", response_model=list[StyleTrainingProposalView])
@@ -84,18 +81,12 @@ def list_style_proposals(db: Session = Depends(get_db)) -> list[StyleTrainingPro
 
 @router.post("/style-training/proposals/{proposal_id}/confirm", response_model=StyleTrainingProposalView)
 def confirm_style_proposal(proposal_id: str, db: Session = Depends(get_db)) -> StyleTrainingProposal:
-    try:
-        return decide_proposal(db, proposal_id, True)
-    except StyleTrainingError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return decide_proposal(db, proposal_id, True)
 
 
 @router.post("/style-training/proposals/{proposal_id}/reject", response_model=StyleTrainingProposalView)
 def reject_style_proposal(proposal_id: str, db: Session = Depends(get_db)) -> StyleTrainingProposal:
-    try:
-        return decide_proposal(db, proposal_id, False)
-    except StyleTrainingError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return decide_proposal(db, proposal_id, False)
 
 
 @router.get("/style-training/profile", response_model=StyleProfileView)
@@ -136,10 +127,7 @@ def restore_style_profile(
 ) -> StyleProfileVersion:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要人工确认回滚风格档案")
-    try:
-        return rollback_profile(db, version)
-    except StyleTrainingError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return rollback_profile(db, version)
 
 
 @router.get("/editorial-constitution", response_model=EditorialConstitutionView)
@@ -180,10 +168,7 @@ def restore_editorial_constitution(
 ) -> EditorialConstitutionVersion:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要人工确认恢复编辑宪法")
-    try:
-        return rollback_constitution(db, version)
-    except EditorialConstitutionError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return rollback_constitution(db, version)
 
 
 @router.get("/style-training/diff-candidates", response_model=list[DiffMemoryCandidateView])
@@ -202,10 +187,7 @@ def confirm_diff_memory_candidate(
 ) -> DiffMemoryCandidate:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要人工确认差异规律写入风格档案")
-    try:
-        return decide_diff_candidate(db, candidate_id, True)
-    except DiffMemoryError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return decide_diff_candidate(db, candidate_id, True)
 
 
 @router.post(
@@ -219,7 +201,4 @@ def reject_diff_memory_candidate(
 ) -> DiffMemoryCandidate:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="需要人工确认拒绝差异规律")
-    try:
-        return decide_diff_candidate(db, candidate_id, False)
-    except DiffMemoryError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return decide_diff_candidate(db, candidate_id, False)

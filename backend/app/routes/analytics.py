@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..analytics import AnalyticsError, due_snapshots, get_publication, list_publications, record_publication, save_snapshot
-from ..analytics_reports import AnalyticsReportError, confirm_report, dismiss_report, generate_report, list_reports
+from ..analytics_reports import confirm_report, dismiss_report, generate_report, list_reports
 from ..models import AnalyticsSnapshot, Publication
 from ..providers import LLMProvider
 from ..schemas import DueSnapshotView, AnalyticsSnapshotCreateRequest, AnalyticsSnapshotView, AnalyticsReportDecisionRequest, AnalyticsReportDismissRequest, AnalyticsReportGenerateRequest, AnalyticsReportView, PublicationCreateRequest, PublicationView
@@ -78,17 +78,14 @@ async def create_analytics_report(
     db: Session = Depends(get_db),
     provider: LLMProvider = Depends(get_analytics_llm_provider),
 ):
-    try:
-        return await generate_report(
-            db,
-            provider,
-            payload.report_type,
-            payload.publication_id,
-            payload.period_start,
-            payload.period_end,
-        )
-    except AnalyticsReportError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await generate_report(
+        db,
+        provider,
+        payload.report_type,
+        payload.publication_id,
+        payload.period_start,
+        payload.period_end,
+    )
 
 
 @router.post("/analytics/reports/{report_id}/confirm", response_model=AnalyticsReportView)
@@ -97,16 +94,13 @@ def confirm_analytics_report(
     payload: AnalyticsReportDecisionRequest,
     db: Session = Depends(get_db),
 ):
-    try:
-        return confirm_report(
-            db,
-            report_id,
-            payload.selected_suggestion_ids,
-            payload.note,
-            payload.confirm,
-        )
-    except AnalyticsReportError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return confirm_report(
+        db,
+        report_id,
+        payload.selected_suggestion_ids,
+        payload.note,
+        payload.confirm,
+    )
 
 
 @router.post("/analytics/reports/{report_id}/dismiss", response_model=AnalyticsReportView)
@@ -115,7 +109,4 @@ def dismiss_analytics_report(
     payload: AnalyticsReportDismissRequest,
     db: Session = Depends(get_db),
 ):
-    try:
-        return dismiss_report(db, report_id, payload.note, payload.confirm)
-    except AnalyticsReportError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dismiss_report(db, report_id, payload.note, payload.confirm)

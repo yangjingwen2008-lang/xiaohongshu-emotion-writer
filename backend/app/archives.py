@@ -11,7 +11,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from .config import ROOT_DIR, settings
+from . import porcelain
+from .config import DESKTOP_BUNDLE, ROOT_DIR, settings
 from .database import SessionLocal, engine, sqlite_engine
 from .models import AppSetting, PluginRegistryVersion, PluginSecurityAssessment, StyleArchive
 
@@ -25,24 +26,46 @@ class UnknownArchive(ValueError):
 
 
 def list_archives(db: Session) -> list[StyleArchive]:
-    if not db.get(StyleArchive, DEFAULT_ARCHIVE):
-        db.execute(insert(StyleArchive).values(id=DEFAULT_ARCHIVE, name="默认风格").on_conflict_do_nothing())
+    # Keep an earlier hand-installed 薄瓷 archive, including its own ID, articles and edits.
+    catalog = select(StyleArchive).order_by(
+        (StyleArchive.id == DEFAULT_ARCHIVE).desc(),
+        (StyleArchive.id == porcelain.ARCHIVE_ID).desc(),
+        StyleArchive.created_at, StyleArchive.id,
+    )
+    entries = list(db.scalars(catalog))
+    missing = []
+    if not any(item.id == DEFAULT_ARCHIVE for item in entries):
+        missing.append({"id": DEFAULT_ARCHIVE, "name": "默认风格"})
+    if not any(item.id == porcelain.ARCHIVE_ID or item.name in ("薄瓷", porcelain.ARCHIVE_NAME) for item in entries):
+        missing.append({"id": porcelain.ARCHIVE_ID, "name": porcelain.ARCHIVE_NAME})
+    if missing:
+        db.execute(insert(StyleArchive).values(missing).on_conflict_do_nothing())
         db.commit()
-    return list(db.scalars(select(StyleArchive).order_by(StyleArchive.created_at, StyleArchive.id)))
+        entries = list(db.scalars(catalog))
+    return entries
+
+
+def migration_config() -> Config:
+    config = Config()
+    config.set_main_option("script_location", str(ROOT_DIR / "backend" / "migrations").replace("%", "%%"))
+    if DESKTOP_BUNDLE:
+        config.set_main_option("sourceless", "true")
+    return config
 
 
 @lru_cache(maxsize=16)
 def _archive_engine(directory: Path, archive_id: str) -> Engine:
     directory.mkdir(parents=True, exist_ok=True)
     result = sqlite_engine(f"sqlite:///{(directory / (archive_id + '.db')).as_posix()}")
-    config = Config()
-    config.set_main_option("script_location", str(ROOT_DIR / "backend" / "migrations"))
+    config = migration_config()
     # Serialize Alembic's environment and SQLite DDL across threads and processes.
     try:
         with _migration_lock, result.connect() as connection:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
+            if archive_id == porcelain.ARCHIVE_ID:
+                porcelain.initialize(connection)
             connection.commit()
         from .memory_retrieval import ensure_search_index_current
         with Session(result) as db:

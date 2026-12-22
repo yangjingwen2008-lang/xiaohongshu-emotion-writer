@@ -3,7 +3,7 @@ import json
 from copy import deepcopy
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .editorial_constitution import current_constitution_payload
@@ -98,7 +98,7 @@ def decide_proposal(db: Session, proposal_id: str, confirm: bool) -> StyleTraini
     proposal.status = "confirmed" if confirm else "rejected"
     proposal.decided_at = datetime.now(timezone.utc)
     if confirm:
-        latest = db.scalar(select(StyleProfileVersion).order_by(StyleProfileVersion.version.desc()).limit(1))
+        latest = current_profile(db)
         rules = deepcopy(latest.rules if latest else INITIAL_STYLE_PROFILE)
         rules.setdefault("confirmed_training", []).append(
             {
@@ -112,7 +112,7 @@ def decide_proposal(db: Session, proposal_id: str, confirm: bool) -> StyleTraini
                 "ending_summary": proposal.analysis["ending_summary"],
             }
         )
-        next_version = (db.scalar(select(func.max(StyleProfileVersion.version))) or 0) + 1
+        next_version = latest.version + 1 if latest else 1
         db.add(
             StyleProfileVersion(
                 version=next_version,
@@ -146,7 +146,7 @@ def update_profile(
     rules["manual_preferences"] = manual_preferences
     rules["manual_avoid_patterns"] = manual_avoid_patterns
     version = StyleProfileVersion(
-        version=(db.scalar(select(func.max(StyleProfileVersion.version))) or 0) + 1,
+        version=latest.version + 1 if latest else 1,
         rules=rules,
         change_type="manual_edit",
         source_version=latest.version if latest else 0,
@@ -165,7 +165,7 @@ def rollback_profile(db: Session, target_version: int) -> StyleProfileVersion:
     if latest and latest.version == target.version:
         raise StyleTrainingError("当前已经是这个版本")
     restored = StyleProfileVersion(
-        version=(db.scalar(select(func.max(StyleProfileVersion.version))) or 0) + 1,
+        version=latest.version + 1 if latest else 1,
         rules=deepcopy(target.rules),
         change_type="rollback",
         source_version=target.version,

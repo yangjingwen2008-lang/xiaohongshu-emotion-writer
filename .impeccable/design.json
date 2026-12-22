@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-11-04",
-  "title": "Design System: 潮湿雨季",
+  "title": "Design System: 字里行间",
   "extensions": {
     "motion": [
       {"name": "ease", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "界面状态到达时自然减速"},

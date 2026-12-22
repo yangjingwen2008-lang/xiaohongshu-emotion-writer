@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, Check, FileUp, LoaderCircle, Pencil, Plus, RotateCcw, Save, Sparkles } from 'lucide-react'
+import { BookOpen, Check, LoaderCircle, Pencil, Plus, RotateCcw, Save, Sparkles } from 'lucide-react'
+import { FileButton } from '../components/FileButton'
 import type { StyleProposal, StyleProfile, DiffMemoryCandidate } from '../types'
 import { useArchive } from '../lib/archive'
 import { EditorialConstitutionPanel } from '../components/EditorialConstitutionPanel'
@@ -28,7 +29,6 @@ export function StyleTrainingPage({ section, onSection, archiveName, onRename, o
   section: string; onSection: (id: string) => void; archiveName?: string; onRename: () => void; onCreate: () => void
 }) {
   const { request, uploadRequest } = useArchive()
-  const fileInput = useRef<HTMLInputElement>(null)
   const importController = useRef<AbortController | null>(null)
   const [importStatus, setImportStatus] = useState('')
   const [importErrors, setImportErrors] = useState<string[]>([])
@@ -168,14 +168,8 @@ export function StyleTrainingPage({ section, onSection, archiveName, onRename, o
       {!pending && <form hidden={section !== 'training'} id="style-learning" className="training-form" onSubmit={analyze}>
         <label>来源类型<input value={sourceType} onChange={(e) => setSourceType(e.target.value)} /></label>
         <div className="article-input-bar"><label htmlFor="training-article">参考文章</label>
-          <input hidden ref={fileInput} type="file" multiple aria-label="选择文章文件" accept=".doc,.docx,.txt,.md,.pdf,.png,.jpg,.jpeg,.jepg" onChange={(event) => {
-            const files = Array.from(event.target.files || [])
-            event.target.value = ''
-            void importFiles(files)
-          }} />
-          <button type="button" className="ghost" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-            {busy === 'import' ? <LoaderCircle className="spin" size={16} /> : <FileUp size={16} />}导入文件
-          </button>
+          <FileButton kind="article" label="导入文件" inputLabel="选择文章文件"
+            busy={busy === 'import'} disabled={!!busy} onFiles={importFiles} />
         </div>
         <textarea id="training-article" required minLength={200} value={article} onChange={(e) => setArticle(e.target.value)} placeholder="在这里粘贴一篇你认可的文章，至少 200 字……" />
         {importStatus && <p className="article-import-status" role="status">{importStatus}</p>}
@@ -201,7 +195,7 @@ export function StyleTrainingPage({ section, onSection, archiveName, onRename, o
         <div className="panel-title"><h2>风格档案版本</h2></div>
         {profileVersions.length ? profileVersions.map((item) => <article className="profile-version-row" key={item.id}>
           <span>V{item.version}</span>
-          <strong>{item.change_type === 'training' ? '文章训练确认' : item.change_type === 'manual_edit' ? '人工编辑' : item.change_type === 'diff_memory' ? '修改差异确认' : item.change_type === 'language_repair' ? '中文反馈修复' : '回滚恢复'}</strong>
+          <strong>{item.change_type === 'preset' ? '内置预设' : item.change_type === 'training' ? '文章训练确认' : item.change_type === 'manual_edit' ? '人工编辑' : item.change_type === 'diff_memory' ? '修改差异确认' : item.change_type === 'language_repair' ? '中文反馈修复' : '回滚恢复'}</strong>
           <details className="source-details record-details"><summary>版本详情</summary>
             {item.created_at && <p><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('zh-CN')}</time></p>}
             {item.source_version != null && <p>来源 V{item.source_version}</p>}

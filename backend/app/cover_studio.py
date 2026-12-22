@@ -1,14 +1,17 @@
 import hashlib
+import logging
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
-import logging
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import ROOT_DIR, settings
+from .content_queries import latest_artifact
 from .models import Artifact, Content
 from .orchestrator import WorkflowError
 
@@ -33,12 +36,7 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def _latest_draft(db: Session, content_id: str) -> dict:
-    artifact = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content_id, Artifact.artifact_type == "EssayDraft")
-        .order_by(Artifact.version.desc())
-        .limit(1)
-    )
+    artifact = latest_artifact(db, content_id, "EssayDraft")
     if not artifact:
         raise WorkflowError("没有可用于封面的正文草稿")
     return artifact.payload
@@ -78,22 +76,33 @@ def validate_cover_image(data: bytes) -> dict:
     return {"format": image_format, "width": width, "height": height, "sharpness_score": sharpness}
 
 
+@contextmanager
+def _new_cover_file(db: Session, target: Path):
+    """Only a committed artifact may retain its newly allocated file."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        yield
+        db.commit()
+    except (SQLAlchemyError, OSError) as exc:
+        db.rollback()
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            logging.getLogger(__name__).warning("本次封面保存失败，未能清理新文件。")
+        raise WorkflowError("封面保存失败，请检查磁盘空间和数据库。") from exc
+
+
 def save_cover_upload(db: Session, content: Content, filename: str, data: bytes, *, source_artifact_id: str | None = None) -> Artifact:
     metadata = validate_cover_image(data)
     image_format, width, height, sharpness = (metadata[key] for key in ("format", "width", "height", "sharpness_score"))
 
     target_dir = (settings.upload_dir / content.id).resolve()
-    target_dir.mkdir(parents=True, exist_ok=True)
-    existing = list(
-        db.scalars(select(Artifact).where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverUpload"))
-    )
-    next_version = max((item.version for item in existing), default=0) + 1
-    rendered = list(db.scalars(select(Artifact).where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverPNG")))
+    existing = list(db.scalars(select(Artifact).where(
+        Artifact.content_id == content.id, Artifact.artifact_type.in_(("CoverUpload", "CoverPNG"))
+    )))
+    next_version = max((item.version for item in existing if item.artifact_type == "CoverUpload"), default=0) + 1
     # Write the new file first. A failed write must leave the current cover intact.
     target = target_dir / f"original-{uuid4().hex}{FORMATS[image_format]}"
-    target.write_bytes(data)
-    for item in existing + rendered:
-        db.delete(item)
     quality_status = "ready" if min(width, height) >= 600 and max(width, height) >= 800 and sharpness >= 20 else "warning"
     artifact = Artifact(
         content_id=content.id,
@@ -116,10 +125,13 @@ def save_cover_upload(db: Session, content: Content, filename: str, data: bytes,
         content_hash=hashlib.sha256(data).hexdigest(),
         confirmed=True,
     )
-    db.add(artifact)
-    db.commit()
+    with _new_cover_file(db, target):
+        target.write_bytes(data)
+        for item in existing:
+            db.delete(item)
+        db.add(artifact)
     db.refresh(artifact)
-    for item in existing + rendered:
+    for item in existing:
         try:
             _safe_remove(item.payload.get("path"), {target_dir, (settings.export_dir / "covers").resolve()})
         except (OSError, WorkflowError):
@@ -160,12 +172,7 @@ def render_cover(
         raise WorkflowError("封面输出像素过大，请缩小自定义尺寸")
     draft = _latest_draft(db, content.id)
     text = (copy or draft.get("cover_copy") or content.title or content.theme).strip()[:18]
-    upload = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverUpload")
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
-    )
+    upload = latest_artifact(db, content.id, "CoverUpload", by_creation=True)
     if upload and Path(upload.payload["path"]).is_file():
         with Image.open(upload.payload["path"]) as source:
             canvas = _crop_to_output(source.convert("RGB"), (output_width, output_height), focus_x, focus_y, zoom)
@@ -188,13 +195,13 @@ def render_cover(
             if part:
                 draw.text((round(72 * scale_x), y), part, font=title_font, fill=ink)
                 y += round(105 * scale_y)
-        draw.text(point(72, 1060), "潮湿雨季 / 私人随笔", font=font(25), fill=ink)
+        draw.text(point(72, 1060), f"{settings.app_name} / 私人随笔", font=font(25), fill=ink)
     elif template == "subtitle":
         draw.rectangle((*point(0, 860), *point(900, 1200)), fill="#141614")
         subtitle_font = font(52)
         bbox = draw.textbbox((0, 0), text, font=subtitle_font)
         draw.text(((output_width - (bbox[2] - bbox[0])) / 2, round(930 * scale_y)), text, font=subtitle_font, fill=ink)
-        draw.text(point(340, 1040), "潮湿雨季", font=font(22), fill=accent)
+        draw.text(point(340, 1040), settings.app_name, font=font(22), fill=accent)
     else:
         draw.line((*point(70, 110), *point(200, 110)), fill=accent, width=max(2, round(4 * scale)))
         title_font, y = font(64), round(250 * scale_y)
@@ -202,35 +209,34 @@ def render_cover(
             if part:
                 draw.text((round(70 * scale_x), y), part, font=title_font, fill=ink)
                 y += round(95 * scale_y)
-        draw.text(point(70, 1080), "潮湿雨季 · 女性情感随笔", font=font(24), fill=accent)
+        draw.text(point(70, 1080), f"{settings.app_name} · 女性情感随笔", font=font(24), fill=accent)
 
     target_dir = (settings.export_dir / "covers").resolve()
-    target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{content.id}_{template}_{uuid4().hex}.png"
-    canvas.save(target, format="PNG", optimize=True)
-    last_version = db.scalar(
-        select(Artifact.version)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverPNG")
-        .order_by(Artifact.version.desc())
-        .limit(1)
-    ) or 0
-    artifact = Artifact(
-        content_id=content.id,
-        artifact_type="CoverPNG",
-        step_id="cover_and_export",
-        version=last_version + 1,
-        payload={
-            "path": str(target), "template": template, "copy": text,
-            "width": output_width, "height": output_height,
-            "focus_x": focus_x, "focus_y": focus_y, "zoom": zoom,
-            "format": "PNG", "optimized": True,
-        },
-        source_artifact_ids=[upload.id] if upload else [],
-        content_hash=hashlib.sha256(target.read_bytes()).hexdigest(),
-        confirmed=True,
-    )
-    db.add(artifact)
-    db.commit()
+    with _new_cover_file(db, target):
+        canvas.save(target, format="PNG", optimize=True)
+        last_version = db.scalar(
+            select(Artifact.version)
+            .where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverPNG")
+            .order_by(Artifact.version.desc())
+            .limit(1)
+        ) or 0
+        artifact = Artifact(
+            content_id=content.id,
+            artifact_type="CoverPNG",
+            step_id="cover_and_export",
+            version=last_version + 1,
+            payload={
+                "path": str(target), "template": template, "copy": text,
+                "width": output_width, "height": output_height,
+                "focus_x": focus_x, "focus_y": focus_y, "zoom": zoom,
+                "format": "PNG", "optimized": True,
+            },
+            source_artifact_ids=[upload.id] if upload else [],
+            content_hash=hashlib.sha256(target.read_bytes()).hexdigest(),
+            confirmed=True,
+        )
+        db.add(artifact)
     db.refresh(artifact)
     return artifact
 
@@ -254,18 +260,8 @@ def delete_cover_assets(db: Session, content: Content) -> None:
 def cover_state(db: Session, content: Content) -> dict:
     from .image_generation import generation_busy, list_candidates
     from .image_provider import image_status
-    upload = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverUpload")
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
-    )
-    rendered = db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content.id, Artifact.artifact_type == "CoverPNG")
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
-    )
+    upload = latest_artifact(db, content.id, "CoverUpload", by_creation=True)
+    rendered = latest_artifact(db, content.id, "CoverPNG", by_creation=True)
     return {
         "upload": {
             "id": upload.id,

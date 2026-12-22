@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import EditorialConstitutionVersion
@@ -90,7 +90,7 @@ def list_constitution_versions(db: Session) -> list[EditorialConstitutionVersion
 def update_constitution(db: Session, sections: dict, change_note: str) -> EditorialConstitutionVersion:
     latest = current_constitution(db)
     version = EditorialConstitutionVersion(
-        version=(db.scalar(select(func.max(EditorialConstitutionVersion.version))) or 0) + 1,
+        version=latest.version + 1 if latest else 1,
         sections=deepcopy(sections),
         change_type="manual_edit",
         source_version=latest.version if latest else 0,
@@ -115,7 +115,7 @@ def rollback_constitution(db: Session, target_version: int) -> EditorialConstitu
     if latest and latest.version == target_version:
         raise EditorialConstitutionError("当前已经是这个版本")
     restored = EditorialConstitutionVersion(
-        version=(db.scalar(select(func.max(EditorialConstitutionVersion.version))) or 0) + 1,
+        version=latest.version + 1 if latest else 1,
         sections=deepcopy(target.sections if target else INITIAL_EDITORIAL_CONSTITUTION),
         change_type="rollback",
         source_version=target_version,

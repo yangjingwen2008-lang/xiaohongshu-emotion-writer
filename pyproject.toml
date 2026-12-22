@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "chaoshi-yuji"
-version = "0.2.0"
-description = "潮湿雨季：女性情感随笔创作工作台"
+name = "zili-hangjian"
+version = "0.2.4"
+description = "字里行间：女性情感随笔创作工作台"
 requires-python = ">=3.11"
 dependencies = [
   "alembic==1.18.5",

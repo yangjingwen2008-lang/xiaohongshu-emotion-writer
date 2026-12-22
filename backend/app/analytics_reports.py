@@ -1,13 +1,13 @@
-import hashlib
 import json
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import literal_column, select
 from sqlalchemy.orm import Session, selectinload
 
-from .models import AnalyticsReport, Publication
+from .fingerprints import canonical_hash
+from .models import AnalyticsReport, AnalyticsSnapshot, Publication
 from .prompt_registry import get_prompt
 from .providers import LLMProvider, ProviderError, record_usage
 from .schemas import RetrospectiveReport
@@ -28,7 +28,7 @@ def _date_bounds(start: date, end: date) -> tuple[datetime, datetime]:
     )
 
 
-def _snapshot_payload(snapshot: Any) -> dict[str, Any]:
+def _snapshot_payload(snapshot: AnalyticsSnapshot) -> dict[str, Any]:
     return {
         "snapshot_id": snapshot.id,
         "day_offset": snapshot.day_offset,
@@ -40,7 +40,7 @@ def _snapshot_payload(snapshot: Any) -> dict[str, Any]:
     }
 
 
-def _publication_payload(publication: Publication, snapshots: list[Any]) -> dict[str, Any]:
+def _publication_payload(publication: Publication, snapshots: list[AnalyticsSnapshot]) -> dict[str, Any]:
     return {
         "publication_id": publication.id,
         "published_at": _aware(publication.published_at).isoformat(),
@@ -105,33 +105,30 @@ def _report_input(
     if span > limit:
         raise AnalyticsReportError(f"{('周报' if report_type == 'weekly' else '月报')}范围不能超过 {limit} 天")
     start, end = _date_bounds(period_start, period_end)
-    publications = list(
-        db.scalars(
-            select(Publication)
-            .options(selectinload(Publication.snapshots))
-            .order_by(Publication.published_at)
-            .execution_options(populate_existing=True)
-        )
+    # Query matching pairs without replacing the full snapshots relationship on the publication.
+    # A publication can be old even when its latest snapshot is in this period.
+    query = (
+        select(Publication, AnalyticsSnapshot)
+        .join(Publication.snapshots)
+        .where(AnalyticsSnapshot.captured_at.between(start, end))
+        # Preserve SQLite's original publication scan order for tied dates. Changing
+        # the order changes the report input hash and can trigger another model call.
+        .order_by(Publication.published_at, literal_column("publications.rowid"), AnalyticsSnapshot.day_offset)
+        .execution_options(populate_existing=True)
     )
-    selected: list[tuple[Publication, list[Any]]] = []
-    for publication in publications:
-        snapshots = [
-            item
-            for item in publication.snapshots
-            if start <= _aware(item.captured_at) <= end
-        ]
-        if snapshots:
-            selected.append((publication, snapshots))
-    if not selected:
+    grouped: dict[Publication, list[AnalyticsSnapshot]] = {}
+    for publication, snapshot in db.execute(query):
+        grouped.setdefault(publication, []).append(snapshot)
+    if not grouped:
         raise AnalyticsReportError("这个时间范围内没有已确认数据快照")
-    snapshot_ids = [item.id for _, snapshots in selected for item in snapshots]
+    snapshot_ids = [item.id for snapshots in grouped.values() for item in snapshots]
     return (
         {
             "report_type": report_type,
             "period_start": start.isoformat(),
             "period_end": end.isoformat(),
             "sample_definition": "时间范围内实际确认的数据快照；未录入文章不计入样本",
-            "publications": [_publication_payload(publication, snapshots) for publication, snapshots in selected],
+            "publications": [_publication_payload(publication, snapshots) for publication, snapshots in grouped.items()],
             "analysis_rules": [
                 "先标注文章数和快照数，再判断样本是否足够",
                 "只陈述数据支持的相关性，不虚构平台流量原因",
@@ -147,13 +144,7 @@ def _report_input(
 
 
 def _hash_input(prompt_version: str, payload: dict[str, Any]) -> str:
-    encoded = json.dumps(
-        {"prompt_version": prompt_version, "payload": payload},
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return canonical_hash({"prompt_version": prompt_version, "payload": payload})
 
 
 async def generate_report(

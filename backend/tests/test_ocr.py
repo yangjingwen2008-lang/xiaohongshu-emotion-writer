@@ -5,6 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from backend.app.api import get_ocr_provider
 from backend.app.database import Base, SessionLocal, engine
@@ -107,6 +109,46 @@ def test_duplicate_pending_upload_is_idempotent_and_discard_clears_private_text(
         assert stored.image_path is None and stored.lines == []
 
 
+def test_stale_confirmation_cannot_reuse_a_discarded_screenshot():
+    from fastapi import HTTPException
+    from backend.app.routes.ocr import confirm_ocr_run
+    from backend.app.schemas import OcrConfirmRequest
+
+    client = TestClient(app)
+    run_id = client.post("/api/ocr/trends", files={"file": ("a.png", image_bytes(), "image/png")}).json()["id"]
+    with SessionLocal() as db:
+        stale = db.get(OcrRun, run_id)
+        assert stale.status == "pending_confirmation"
+        assert client.post(f"/api/ocr/runs/{run_id}/discard", json={"confirm": True}).status_code == 200
+        payload = OcrConfirmRequest(label="旧窗口", corrected_text="过期内容", confirm=True)
+        with pytest.raises(HTTPException) as conflict:
+            confirm_ocr_run(run_id, payload, db)
+        assert conflict.value.status_code == 409
+    with SessionLocal() as db:
+        assert db.get(OcrRun, run_id).status == "discarded"
+        assert db.scalar(select(ManualTrendSource)) is None
+
+
+def test_failed_image_removal_rolls_back_claim_and_source(monkeypatch):
+    client = TestClient(app)
+    run_id = client.post("/api/ocr/trends", files={"file": ("a.png", image_bytes(), "image/png")}).json()["id"]
+    payload = {"label": "测试", "corrected_text": "核对后内容", "confirm": True}
+
+    def fail_delete(path):
+        raise OcrError("占用中")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("backend.app.routes.ocr._delete_ocr_image", fail_delete)
+        failed = client.post(f"/api/ocr/runs/{run_id}/confirm", json=payload)
+        assert failed.status_code == 500
+        assert failed.json()["detail"] == "截图永久删除失败，未保存来源：占用中"
+    with SessionLocal() as db:
+        run = db.get(OcrRun, run_id)
+        assert run.status == "pending_confirmation" and Path(run.image_path).is_file()
+        assert db.scalar(select(ManualTrendSource)) is None
+    assert client.post(f"/api/ocr/runs/{run_id}/confirm", json=payload).status_code == 200
+
+
 @pytest.mark.parametrize("purpose", ["trends", "analytics", "comments"])
 def test_pending_screenshots_have_independent_files_and_deletion(purpose):
     with SessionLocal() as db:
@@ -138,6 +180,10 @@ def test_pending_screenshots_have_independent_files_and_deletion(purpose):
     else:
         deleted = client.post(f"/api/ocr/runs/{runs[0]['id']}/discard", json={"confirm": True})
     assert deleted.status_code == 200
+    metadata = deleted.json()["engine_metadata"]
+    assert "suggested_comments" not in metadata and "parsed_metrics" not in metadata
+    if purpose != "trends":
+        assert metadata["publication_id"] == publication_id
     assert client.get(f"/api/ocr/runs/{runs[0]['id']}/image").status_code == 404
     assert client.get(f"/api/ocr/runs/{runs[1]['id']}/image").content == images[1]
 
@@ -323,3 +369,18 @@ def test_comment_ocr_requires_correction_then_deletes_screenshot_and_saves_multi
         comments = list(db.scalars(select(CommentRecord).order_by(CommentRecord.author_label)))
         assert len(comments) == 2
         assert all(item.source_type == "screenshot" and item.source_ocr_run_id == run["id"] for item in comments)
+
+
+def test_uncommitted_screenshot_is_removed_on_database_failure(monkeypatch, tmp_path):
+    from backend.app.config import settings
+
+    def fail_commit(_db):
+        raise OperationalError("commit", {}, Exception("disk full"))
+
+    monkeypatch.setattr(settings, "upload_dir", tmp_path)
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    response = TestClient(app).post("/api/ocr/trends", files={"file": ("photo.png", image_bytes(), "image/png")})
+    assert response.status_code == 503
+    assert not list((tmp_path / "ocr" / "pending").iterdir())
+    with SessionLocal() as db:
+        assert db.scalar(select(OcrRun)) is None

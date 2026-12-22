@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from .models import Content, ContentVersion, DiffMemoryCandidate, StyleProfileVersion
@@ -247,7 +247,7 @@ def decide_diff_candidate(
             }
         )
         version = StyleProfileVersion(
-            version=(db.scalar(select(func.max(StyleProfileVersion.version))) or 0) + 1,
+            version=latest.version + 1 if latest else 1,
             rules=rules,
             source_diff_candidate_id=candidate.id,
             change_type="diff_memory",

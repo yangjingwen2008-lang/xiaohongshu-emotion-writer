@@ -7,6 +7,10 @@ backend/app/
   api.py              API 路由装配及兼容的依赖导出
   routes/             按业务拆分的 HTTP 接口与公共依赖
   orchestrator.py     确定性创作流程
+  content_queries.py  文稿版本、前置产物与当前步骤可见的选项
+  quality.py          本地原创度比较与正文中仍保留的引用
+  fingerprints.py     工作流、评论、复盘与插件清单共用的 JSON 摘要
+  trends.py           热点来源留存、候选筛选、选题策略与运行记录
   schemas.py          请求与结构化产物合同
   models.py           数据库模型
 backend/migrations/   Alembic 数据库迁移
@@ -18,15 +22,21 @@ frontend/src/
   pages/              工作台、内容库、设置、风格、创作、复盘
   components/         编辑器、封面、热点、规则比较等组件
   lib/                请求处理和内容辅助函数
+  lib/analytics.ts    快照百分比换算与评论批量解析
   types.ts            共享 API 数据类型
 scripts/              安装、计划任务和源码发布整理
+desktop/              Windows 窗口、独立本地服务、NSIS 安装器和验收测试
 ```
 
 后端路由按系统、插件、热点、OCR、内容、封面、风格、复盘、评论分组。保留 `/api` 路径与既有业务数据格式；健康接口增加不包含明文路径的 `instance_id`，用于区分不同项目副本。
 
+创作、插件、风格和复盘报告中统一返回 HTTP 400 的业务异常由 `main.py` 处理。需要单独状态码的接口仍在路由内处理，例如封面文件不存在时返回 404。
+
+截图确认、放弃与删除通过条件更新检查数据库中的最新状态。关联评论、快照或热点来源和截图状态共用事务。删除文件前先执行数据库写入检查，文件删除失败时回滚。评论按发布记录和内容摘要去重，批量返回顺序与输入中首次出现的顺序一致。
+
 ## 安装与开发服务
 
-先运行 README 中的安装脚本。Python 使用 `pyproject.toml` 中的直接依赖及 `requirements.lock.txt` 约束；前端使用 `npm ci` 安装锁文件中的版本。
+开发网页版时，先按 [README](../README.md#从源码运行网页版) 运行安装脚本。Python 使用 `pyproject.toml` 中的直接依赖及 `requirements.lock.txt` 约束，前端使用 `npm ci` 安装锁文件中的版本。桌面端的 SDK、构建命令和隔离验收步骤见 [桌面版说明](../desktop/README.md#从源码重新构建)。
 
 在两个终端分别执行：
 
@@ -88,6 +98,8 @@ docker compose up --build
 
 脚本按源码目录与文件类型白名单复制，生成 ZIP 和 SHA-256 文件清单；排除个人数据、密钥文件、日志、依赖和原 Git 历史。疑似密钥或个人绝对路径会阻断整理，仅输出文件名。此扫描不能替代人工审阅，公开前还需检查截图和自定义内容。
 
-复制使用扫描时读取的原始字节，避免源文件在扫描后变动导致清单与发布内容不一致。文件清单位于 `RELEASE_MANIFEST.json`。重复生成时使用新的输出名称，例如 `release/chaoshi-yuji-reviewed-20260912`。
+复制使用扫描时读取的原始字节，避免源文件在扫描后变动导致清单与发布内容不一致。文件清单位于 `RELEASE_MANIFEST.json`。重复生成时使用新的输出名称，例如 `release/zili-hangjian-reviewed-20260912`。
 
-目标已存在时会拒绝覆盖，请选择新目录。该脚本不会创建 GitHub 仓库或上传。发布副本不带 `.git`；确认验收和上传范围后再初始化新历史。`RELEASE_MANIFEST.json` 属于整理出的 ZIP，其摘要针对打包时的文件字节，不跟踪进 Git；Git 会按 `.gitattributes` 规范文本换行。
+目标已存在时会拒绝覆盖，请选择新目录。源码包包含桌面版构建文件和 Word 97 导入测试样本。安装程序与校验文件单独放在 GitHub Releases。整理脚本只生成本地副本，不会创建仓库或上传。
+
+更新现有 GitHub 仓库时，基于公开主分支比较并提交经过审阅的源码。保留独立的本地开发历史。`RELEASE_MANIFEST.json` 记录打包时的原始字节摘要，随 ZIP 分发。Git 会按 `.gitattributes` 规范文本换行。

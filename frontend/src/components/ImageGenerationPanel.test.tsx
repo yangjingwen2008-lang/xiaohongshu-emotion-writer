@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ImageGenerationPanel } from './ImageGenerationPanel'
 import type { CoverCandidate, CoverState } from '../types'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 const candidate: CoverCandidate = { id: 'image-1', preview_url: '/api/image-1', download_url: '/api/image-1?download=true', prompt: '雨后窗边', model: 'example-model', width: 900, height: 1200, size_bytes: 1200, created_at: '2026-09-11T10:00:00Z' }
 const empty: CoverState = { upload: null, rendered: null, auto_image_generation: true, candidates: [], defaults: { width: 900, height: 1200, ratio: '3:4', format: 'PNG' } }
 
@@ -52,6 +52,22 @@ it('shows saved candidates when reopened and applies a candidate without a model
   await waitFor(() => expect(reload).toHaveBeenCalledOnce())
   expect(fetch).toHaveBeenCalledWith('/api/contents/article/cover/candidates/image-1/use', expect.objectContaining({ method: 'POST' }))
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('keeps desktop previews in the same window and restores focus after closing', () => {
+  vi.stubEnv('MODE', 'desktop')
+  render(<Harness initial={{ ...empty, candidates: [candidate] }} />)
+  const open = screen.getByRole('button', { name: '查看生成图片大图' })
+  open.focus()
+  fireEvent.click(open)
+  const preview = screen.getByRole('dialog', { name: '候选图片预览' })
+  expect(preview.querySelector('img')).toHaveAttribute('src', candidate.preview_url)
+  const zoom = screen.getByRole('button', { name: '原始尺寸' })
+  fireEvent.click(zoom)
+  expect(zoom).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: '关闭图片预览' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(open).toHaveFocus()
 })
 
 it('offers settings and prevents generation when no model is configured', () => {

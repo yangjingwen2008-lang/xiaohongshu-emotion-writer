@@ -67,7 +67,7 @@ export function EditorialConstitutionPanel() {
     <div className="constitution-history"><div className="panel-title"><h2>版本历史</h2></div>
       {versions.map((item) => <article className="profile-version-row" key={item.version}>
         <span>V{item.version}</span>
-        <strong>{item.version === 0 ? '初始规则' : item.change_type === 'rollback' ? '恢复版本' : '人工修改'}</strong>
+        <strong>{item.version === 0 ? '初始规则' : item.change_type === 'preset' ? '内置预设' : item.change_type === 'rollback' ? '恢复版本' : '人工修改'}</strong>
         <details className="source-details record-details"><summary>版本详情</summary>
           <p>{item.change_note}</p>
           {item.created_at && <p><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString('zh-CN')}</time></p>}

@@ -56,6 +56,35 @@ def test_release_includes_local_fonts_and_their_license(tmp_path):
     assert (destination / 'frontend/public/fonts/NotoSans-LICENSE.md').exists()
 
 
+def test_release_preserves_binary_favicon(tmp_path):
+    root = tmp_path / 'source'
+    icon = root / 'frontend/public/favicon.ico'
+    icon.parent.mkdir(parents=True)
+    icon.write_bytes(b'\x00\x00\x01\x00\x01\x00\x10\x10\xff')
+    destination = tmp_path / 'icon-release'
+    release.prepare(root, destination)
+    assert (destination / 'frontend/public/favicon.ico').read_bytes() == icon.read_bytes()
+
+
+def test_release_includes_desktop_build_sources_and_only_the_word_test_fixture(tmp_path):
+    root = tmp_path / 'source'
+    sources = ['desktop/Desktop.cs', 'desktop/desktop.manifest', 'desktop/installer.nsi',
+               'desktop/remove-0.2.0.nsh', 'desktop/RainService.spec', 'desktop/build.ps1',
+               'desktop/service.py', '.impeccable/design.json']
+    for name in sources + ['desktop/app.exe', 'desktop/local.key', 'desktop/.env.local',
+                           '.impeccable/private.json', 'backend/tests/fixtures/personal.doc']:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'example')
+    fixture = Path('backend/tests/fixtures/training-word97.doc')
+    (root / fixture).write_bytes(b'\xd0\xcf\x11\xe0')
+    destination = tmp_path / 'public'
+    release.prepare(root, destination)
+    manifest = json.loads((destination / 'RELEASE_MANIFEST.json').read_text(encoding='utf-8'))
+    assert {f['path'] for f in manifest['files']} == {*sources, fixture.as_posix()}
+    assert (destination / fixture).read_bytes() == (root / fixture).read_bytes()
+
+
 def test_release_copies_the_exact_bytes_that_were_scanned(tmp_path, monkeypatch):
     root = tmp_path / 'source'
     root.mkdir()

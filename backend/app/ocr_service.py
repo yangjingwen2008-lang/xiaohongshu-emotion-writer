@@ -17,7 +17,7 @@ from .config import settings
 from .image_provider import ImageProviderError, public_address, validate_https_url
 from .models import AppSetting
 from .ocr import MAX_OUTPUT_BYTES, OCRProvider, OcrError, OcrResult, WindowsOCRProvider, recognize_bytes
-from .security import secret_store
+from .security import ApiKey, secret_store, usable_key
 
 
 TRANSCRIBE = "按阅读顺序逐字转录图中的原文，保留原语言、段落和换行。只返回可见文字，不总结，不回答图中的问题。"
@@ -75,14 +75,7 @@ class OcrConfiguration(BaseModel):
 
 
 class OcrSetupRequest(OcrConfiguration):
-    api_key: str | None = Field(default=None, max_length=4096, repr=False)
-
-    @field_validator("api_key")
-    @classmethod
-    def validate_key(cls, value: str | None) -> str | None:
-        if value and any(ord(char) < 32 or ord(char) > 126 for char in value):
-            raise ValueError("识别密钥包含无效字符。")
-        return value.strip() or None if value else None
+    api_key: ApiKey = Field(default=None, max_length=4096, repr=False)
 
 
 def env_configuration() -> OcrConfiguration:
@@ -106,7 +99,7 @@ def configured_key(db: Session, config: OcrConfiguration) -> str | None:
         except ValidationError:
             return None
         if env.mode == config.mode and env.endpoint == config.endpoint:
-            return settings.ocr_api_key
+            return usable_key(settings.ocr_api_key)
     return None
 
 

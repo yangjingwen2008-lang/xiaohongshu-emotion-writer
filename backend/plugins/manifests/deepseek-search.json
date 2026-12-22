@@ -1,0 +1,11 @@
+{
+  "plugin_id": "deepseek-search", "name": "DeepSeek Search Provider", "version": "1.0.0",
+  "provider_type": "SearchProvider", "source_repo": "builtin://backend.app.providers.DeepSeekSearchProvider",
+  "pinned_ref": "workspace", "license": "project-internal", "maintenance_status": "maintained",
+  "permissions": ["network:https://api.deepseek.com"], "allowed_domains": ["api.deepseek.com"],
+  "read_dirs": [], "write_dirs": [], "secret_names": ["deepseek"], "needs_secret": true,
+  "retention": "trend summaries retained for 30 days unless used", "timeout_seconds": 90,
+  "health_check": "GET /api/trends/runs", "rollback_version": "builtin",
+  "enabled": true, "built_in": true,
+  "tools": [{"tool_id":"search.deepseek","description":"Search public web pages","input_schema":{"type":"object"},"output_schema":{"type":"object"},"permissions":["network:https://api.deepseek.com"],"timeout_seconds":90,"max_output_bytes":2097152}]
+}

@@ -56,7 +56,7 @@ def main() -> None:
         else:
             os.kill(pid, signal.SIGTERM)
         pid_file.unlink(missing_ok=True)
-        print(f"已停止潮湿雨季，PID={pid}")
+        print(f"已停止字里行间，PID={pid}")
     except (ValueError, ProcessLookupError):
         print("PID 记录已过期，服务当前未运行。")
         pid_file.unlink(missing_ok=True)

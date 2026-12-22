@@ -4,9 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Content, ManualTrendSource, TrendCandidate, TrendRefreshRun
-from ..schemas import ContentSummary, ConfirmationRequest, ManualTrendSourceCreate, ManualTrendSourceView, TrendCandidateView, TrendRunView
+from ..providers import ProviderError, probe_trend_platforms
+from ..schemas import ContentSummary, ConfirmationRequest, ManualTrendSourceCreate, ManualTrendSourceView, TrendCandidateView, TrendRefreshRequest, TrendRunView
 from ..trend_scheduler import TrendSchedulerError, install_schedule, schedule_status, uninstall_schedule
-from ..trends import TrendError, TrendService, create_manual_trend_source, use_trend_candidate
+from ..trend_topics import DEEPSEEK_SITES, MAX_SECTIONS, SECTIONS
+from ..trends import TrendError, TrendService, create_manual_trend_source, selected_sections, use_trend_candidate
 
 
 router = APIRouter()
@@ -40,10 +42,27 @@ def list_trend_runs(limit: int = 10, db: Session = Depends(get_db)) -> list[Tren
     )
 
 
-@router.post("/trends/refresh", response_model=TrendRunView)
-async def refresh_trends(db: Session = Depends(get_db)) -> TrendRefreshRun:
+@router.get("/trends/sections")
+def trend_sections(db: Session = Depends(get_db)) -> dict:
+    return {"options": list(SECTIONS), "selected": selected_sections(db), "limit": MAX_SECTIONS,
+            "deepseek_platforms": list(DEEPSEEK_SITES)}
+
+
+@router.post("/trends/test-search")
+async def test_trend_search(section: str) -> list[dict]:
+    if section not in SECTIONS:
+        raise HTTPException(status_code=422, detail="请选择有效的热点板块。")
     try:
-        return await TrendService(db).refresh(trigger="manual")
+        return await probe_trend_platforms(section)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/trends/refresh", response_model=TrendRunView)
+async def refresh_trends(payload: TrendRefreshRequest | None = None, db: Session = Depends(get_db)) -> TrendRunView:
+    try:
+        run = await TrendService(db).refresh(trigger="manual", sections=tuple(payload.sections) if payload else None)
+        return TrendRunView.model_validate(run)
     except TrendError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

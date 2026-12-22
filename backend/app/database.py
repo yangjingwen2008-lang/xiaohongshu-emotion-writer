@@ -8,7 +8,10 @@ from .config import settings
 
 
 settings.ensure_directories()
-DATABASE_URL = f"sqlite:///{(settings.data_dir / 'chaoshi_yuji.db').as_posix()}"
+# Open existing databases in place, including their SQLite WAL and shared-memory files.
+_legacy_database = settings.data_dir / "chaoshi_yuji.db"
+_database = _legacy_database if _legacy_database.is_file() else settings.data_dir / "zili_hangjian.db"
+DATABASE_URL = f"sqlite:///{_database.as_posix()}"
 
 
 class Base(DeclarativeBase):

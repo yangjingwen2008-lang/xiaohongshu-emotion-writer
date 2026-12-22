@@ -12,18 +12,24 @@ ROOT_FILES = {
     '.env.example', '.gitignore', '.dockerignore', '.gitattributes', '.editorconfig',
     'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'PRODUCT.md', 'DESIGN.md',
     'pyproject.toml', 'requirements.lock.txt', 'alembic.ini', 'Dockerfile', 'compose.yaml',
-    '安装潮湿雨季.bat', '启动潮湿雨季.bat', '启动潮湿雨季_局域网.bat', '停止潮湿雨季.bat',
+    '安装字里行间.bat', '启动字里行间.bat', '启动字里行间_局域网.bat', '停止字里行间.bat',
 }
-SOURCE_TREES = {'backend', 'frontend', 'scripts', 'docs', '.github'}
+SOURCE_TREES = {'backend', 'frontend', 'scripts', 'docs', '.github', 'desktop'}
+WORD_FIXTURE = Path('backend/tests/fixtures/training-word97.doc')
+DESKTOP_EXTENSIONS = {'.cs', '.manifest', '.nsi', '.nsh', '.spec'}
 EXCLUDED = {'.git', '.venv', '__pycache__', '.pytest_cache', '.test_data', 'node_modules',
             'dist', 'coverage', '.agents', '.codex', '.work', 'release'}
-EXTENSIONS = {'.py', '.ps1', '.bat', '.json', '.toml', '.yaml', '.yml', '.ini', '.mako',
-              '.md', '.tsx', '.ts', '.css', '.html', '.svg', '.png', '.jpg', '.webp', '.woff2'}
+BINARY_EXTENSIONS = {'.ico', '.png', '.jpg', '.webp', '.woff2'}
+EXTENSIONS = BINARY_EXTENSIONS | {'.py', '.ps1', '.bat', '.json', '.toml', '.yaml', '.yml',
+                                  '.ini', '.mako', '.md', '.tsx', '.ts', '.css', '.html', '.svg'}
 TOKEN_PATTERN = re.compile(r'\b(?:sk-|tvly-)[A-Za-z0-9_-]{24,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----')
 PERSONAL_PATH = re.compile(r'(?:[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s`"\']+|' + '/' + 'Users' + r'/[^/\s]+)')
 
 
 def source_files(root: Path):
+    design = root / '.impeccable/design.json'
+    if design.is_file() and not design.parent.is_symlink() and not design.is_symlink():
+        yield design
     for directory, subdirectories, names in os.walk(root, followlinks=False):
         parent = Path(directory)
         subdirectories[:] = sorted(name for name in subdirectories
@@ -39,6 +45,10 @@ def source_files(root: Path):
                     yield path
             elif name.startswith('.env') or path.suffix in {'.db', '.pem', '.key'}:
                 continue
+            elif parent == root / 'desktop' and path.suffix in DESKTOP_EXTENSIONS:
+                yield path
+            elif path == root / WORD_FIXTURE:
+                yield path
             elif path.suffix in EXTENSIONS or name == '.gitignore':
                 yield path
 
@@ -55,7 +65,7 @@ def prepare(root: Path, destination: Path) -> tuple[Path, int]:
     snapshots = []
     for path in files:
         raw = path.read_bytes()
-        if path.suffix not in {'.png', '.jpg', '.webp', '.woff2'}:
+        if path.suffix not in BINARY_EXTENSIONS and path != root / WORD_FIXTURE:
             content = raw.decode('utf-8-sig')
             if TOKEN_PATTERN.search(content) or PERSONAL_PATH.search(content):
                 raise ValueError(f'发现疑似密钥或个人绝对路径，请人工检查：{path.relative_to(root)}')
@@ -79,7 +89,7 @@ def prepare(root: Path, destination: Path) -> tuple[Path, int]:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'release/chaoshi-yuji')
+    parser.add_argument('--output', type=Path, default=ROOT / 'release/zili-hangjian')
     args = parser.parse_args()
     archive, count = prepare(ROOT, args.output)
     print(f'已整理 {count} 个源码与文档文件：{args.output.resolve()}')

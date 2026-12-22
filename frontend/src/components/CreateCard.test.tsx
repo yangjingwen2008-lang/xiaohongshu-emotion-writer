@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CreateCard } from './CreateCard'
 
@@ -42,4 +42,50 @@ it('restores an unfiled idea and lets the writer clear it', () => {
   expect(screen.getByLabelText('今日主题')).toHaveValue('雨后回家')
   fireEvent.click(screen.getByRole('button', { name: '清除暂存' }))
   expect(screen.getByRole('button', { name: /写下一个念头/ })).toBeVisible()
+})
+
+it('turns the cover and form around a common edge, then restores focus and retains the idea', () => {
+  render(<CreateCard onCreated={vi.fn()} />)
+  const sheet = screen.getByRole('region', { name: '开始创作' })
+  const animate = vi.fn(() => ({ onfinish: null as null | (() => void), cancel: vi.fn() }))
+  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+  Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate })
+  Object.defineProperty(sheet, 'offsetHeight', { get: () => sheet.querySelector('form:not([inert])') ? 392 : 242 })
+  Object.defineProperty(sheet, 'clientHeight', { get: () => sheet.offsetHeight - 2 })
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '写下一个念头' }))
+    expect(sheet).toHaveAttribute('data-turn', 'opening')
+    expect(animate).toHaveBeenCalledTimes(3)
+    expect(animate).toHaveBeenNthCalledWith(2, expect.arrayContaining([
+      expect.objectContaining({ transform: 'translateY(-240px) rotateX(90deg)' }),
+    ]), expect.objectContaining({ direction: 'normal' }))
+    expect(animate).toHaveBeenNthCalledWith(3, expect.arrayContaining([
+      expect.objectContaining({ transform: 'translateY(240px) rotateX(-90deg)' }),
+    ]), expect.anything())
+    act(() => { animate.mock.results[0].value.onfinish() })
+    expect(sheet.querySelector('.create-hero')).toBeNull()
+    fireEvent.change(screen.getByLabelText('今日主题'), { target: { value: '海风' } })
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(sheet).toHaveAttribute('data-turn', 'closing')
+    expect(animate).toHaveBeenNthCalledWith(4, expect.anything(), expect.objectContaining({ direction: 'reverse' }))
+    act(() => { animate.mock.results[3].value.onfinish() })
+    expect(screen.getByRole('button', { name: /继续上次的念头/ })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: /继续上次的念头/ }))
+    expect(screen.getByLabelText('今日主题')).toHaveValue('海风')
+  } finally {
+    if (previous) Object.defineProperty(HTMLElement.prototype, 'animate', previous)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+  }
+})
+
+it('skips rotation when reduced motion is enabled', () => {
+  render(<CreateCard reducedMotion onCreated={vi.fn()} />)
+  const sheet = screen.getByRole('region', { name: '开始创作' })
+  Object.defineProperty(sheet, 'offsetHeight', { value: 240 })
+  sheet.animate = vi.fn()
+  fireEvent.click(screen.getByRole('button', { name: '写下一个念头' }))
+  expect(sheet.animate).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('今日主题')).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '收起' }))
+  expect(screen.getByRole('button', { name: '写下一个念头' })).toHaveFocus()
 })

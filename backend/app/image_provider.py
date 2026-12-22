@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import AppSetting
-from .security import secret_store
+from .security import ApiKey, secret_store
 
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -81,14 +81,7 @@ class ImageConfiguration(BaseModel):
 
 
 class ImageSetupRequest(ImageConfiguration):
-    api_key: str | None = Field(default=None, max_length=4096, repr=False)
-
-    @field_validator("api_key")
-    @classmethod
-    def check_api_key(cls, value: str | None) -> str | None:
-        if value and any(ord(char) < 32 or ord(char) > 126 for char in value):
-            raise ValueError("密钥包含无效字符。")
-        return value.strip() or None if value else None
+    api_key: ApiKey = Field(default=None, max_length=4096, repr=False)
 
 
 class ImageGenerateRequest(BaseModel):
@@ -116,7 +109,7 @@ def image_key_binding(base_url: str, key: str | None) -> str:
 def image_key_matches(db: Session, config: ImageConfiguration, key: str | None) -> bool:
     binding = db.get(AppSetting, "image_credential_binding")
     # Existing installations without a binding remain compatible until the next save.
-    return binding is None or (isinstance(binding.value, str)
+    return binding is None or (isinstance(binding.value, str) and binding.value.isascii()
                                and hmac.compare_digest(binding.value, image_key_binding(config.base_url, key)))
 
 

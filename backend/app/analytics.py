@@ -4,7 +4,8 @@ from urllib.parse import urlparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .models import AnalyticsSnapshot, Artifact, Content, ContentVersion, Publication
+from .content_queries import draft_tags, latest_artifact, latest_version
+from .models import AnalyticsSnapshot, Content, Publication
 
 
 class AnalyticsError(RuntimeError):
@@ -24,27 +25,6 @@ def _validated_note_url(value: str) -> str:
     return value.strip()
 
 
-def _latest_version(db: Session, content_id: str) -> ContentVersion:
-    version = db.scalar(
-        select(ContentVersion)
-        .where(ContentVersion.content_id == content_id)
-        .order_by(ContentVersion.version.desc())
-        .limit(1)
-    )
-    if not version:
-        raise AnalyticsError("没有可记录为已发布的正文版本")
-    return version
-
-
-def _latest_artifact(db: Session, content_id: str, artifact_type: str) -> Artifact | None:
-    return db.scalar(
-        select(Artifact)
-        .where(Artifact.content_id == content_id, Artifact.artifact_type == artifact_type)
-        .order_by(Artifact.created_at.desc())
-        .limit(1)
-    )
-
-
 def record_publication(
     db: Session,
     content_id: str,
@@ -59,22 +39,19 @@ def record_publication(
     if db.scalar(select(Publication).where(Publication.content_id == content_id)):
         raise AnalyticsError("这篇文章已经记录过发布链接")
 
-    version = _latest_version(db, content_id)
-    draft = _latest_artifact(db, content_id, "EssayDraft")
-    cover = _latest_artifact(db, content_id, "CoverPNG")
+    version = latest_version(db, content_id)
+    if not version:
+        raise AnalyticsError("没有可记录为已发布的正文版本")
+    draft = latest_artifact(db, content_id, "EssayDraft", by_creation=True)
+    cover = latest_artifact(db, content_id, "CoverPNG", by_creation=True)
     draft_payload = draft.payload if draft else {}
-    tags = [
-        tag.lstrip("#")
-        for group in ("core_tags", "trend_tags", "long_tail_tags")
-        for tag in draft_payload.get(group, [])
-    ]
     publication = Publication(
         content_id=content.id,
         note_url=_validated_note_url(note_url),
         published_at=published_at or datetime.now(timezone.utc),
         final_title=version.title,
         final_version_id=version.id,
-        final_tags=tags,
+        final_tags=draft_tags(draft_payload),
         final_cover_path=(cover.payload.get("path") if cover else None),
         recommended_publish_time=draft_payload.get("recommended_publish_time"),
     )
@@ -184,14 +161,21 @@ def get_publication(db: Session, publication_id: str) -> Publication:
 def due_snapshots(db: Session, now: datetime | None = None) -> list[dict]:
     current = now or datetime.now(timezone.utc)
     due: list[dict] = []
-    for publication in list_publications(db):
+    # The reminder list needs neither snapshot metrics nor publication metadata.
+    recorded: dict[str, set[int]] = {}
+    for publication_id, offset in db.execute(select(AnalyticsSnapshot.publication_id, AnalyticsSnapshot.day_offset)):
+        recorded.setdefault(publication_id, set()).add(offset)
+    publications = select(
+        Publication.id, Publication.content_id, Publication.final_title, Publication.published_at,
+    ).order_by(Publication.published_at.desc())
+    for publication in db.execute(publications):
         published_at = publication.published_at
         if published_at.tzinfo is None:
             published_at = published_at.replace(tzinfo=timezone.utc)
-        recorded = {snapshot.day_offset for snapshot in publication.snapshots}
+        offsets = recorded.get(publication.id, ())
         for day_offset in (1, 3, 7):
             due_at = published_at + timedelta(days=day_offset)
-            if day_offset not in recorded and current >= due_at:
+            if day_offset not in offsets and current >= due_at:
                 due.append(
                     {
                         "publication_id": publication.id,

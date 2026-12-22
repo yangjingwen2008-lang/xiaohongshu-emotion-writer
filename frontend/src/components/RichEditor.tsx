@@ -10,7 +10,7 @@ import { usePreferences, paperStyle } from '../lib/preferences'
 import { markdownDocument } from '../lib/editor-export'
 
 type Recovery = { title: string; html: string; savedAt: string }
-export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { title: string; html: string; onSave: (title: string, bodyHtml: string, bodyText: string) => Promise<void>; contentId?: string; onDirtyChange?: (dirty: boolean) => void }) {
+export function RichEditor({ title, html, onSave, contentId, onDirtyChange, active = true }: { title: string; html: string; onSave: (title: string, bodyHtml: string, bodyText: string) => Promise<void>; contentId?: string; onDirtyChange?: (dirty: boolean) => void; active?: boolean }) {
   const { storageKey } = useArchive()
   const [draftTitle, setDraftTitle] = useState(title)
   const titleRef = useRef(title)
@@ -20,6 +20,7 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   const [feedback, setFeedback] = useState('')
+  const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
   const [focused, setFocused] = useState(false)
   const [showAppearance, setShowAppearance] = useState(false)
@@ -38,7 +39,7 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
   function track(body: string, text: string) {
     const changed = titleRef.current !== baseline.current.title || body !== baseline.current.html
     dirtyRef.current = changed; setDirty(changed); onDirtyChange?.(changed)
-    setSaved(false); setFeedback('')
+    setSaved(false); setFeedback(''); setSaveError('')
     setCount(Array.from(text.replace(/\s/g, '')).length)
     if (!changed) { if (!recovery) removeRecovery(); return }
     if (recoveryKey && !recovery) {
@@ -74,19 +75,19 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
   }, [onDirtyChange])
   async function save() {
     if (!editor || recovery || savingRef.current || !dirtyRef.current) return
-    savingRef.current = true; setSaving(true); setFeedback(''); setSaved(false)
+    savingRef.current = true; setSaving(true); setFeedback(''); setSaveError(''); setSaved(false)
     const body = editor.getHTML()
     try {
       await onSave(titleRef.current, body, editor.getText())
       baseline.current = { title: titleRef.current, html: body }
       dirtyRef.current = false; setDirty(false); onDirtyChange?.(false)
       removeRecovery(); setRecovery(null); setRecoveryState(''); setFeedback('新版本已保存。'); setSaved(true)
-    } catch (cause) { setFeedback((cause as Error).message) }
+    } catch (cause) { setSaveError((cause as Error).message) }
     finally { savingRef.current = false; setSaving(false) }
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
-      if (event.isComposing) return
+      if (!active || event.isComposing) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save() }
       if (event.key === 'Escape' && focused) { setFocused(false); document.getElementById('editor-focus-toggle')?.focus() }
     }
@@ -121,7 +122,8 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
   }
   return <div className={`editor-shell paper-surface${focused ? ' is-focused' : ''}`} data-paper={prefs.paper} style={paperStyle(prefs)}>
     <div className="editor-toolbar">
-      <div className="format-tools" role="group" aria-label="正文格式">
+      <div className="format-tools" role="group" aria-label="正文格式"
+        onMouseDown={(event) => { if (event.button === 0) event.preventDefault() }}>
         <button disabled={saving || !!recovery} aria-label="加粗" aria-pressed={editor?.isActive('bold') || false} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={16} /></button>
         <button disabled={saving || !!recovery} aria-label="二级标题" aria-pressed={editor?.isActive('heading', { level: 2 }) || false} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 size={16} /></button>
         <button disabled={saving || !!recovery} aria-label="引用段落" aria-pressed={editor?.isActive('blockquote') || false} onClick={() => editor?.chain().focus().toggleBlockquote().run()}><Quote size={16} /></button>
@@ -132,15 +134,18 @@ export function RichEditor({ title, html, onSave, contentId, onDirtyChange }: { 
       <div className="editor-view-tools">
         <button aria-label="调整阅读排版" aria-expanded={showAppearance} onClick={() => setShowAppearance(!showAppearance)}><SlidersHorizontal size={16} /></button>
         <button id="editor-focus-toggle" aria-label={focused ? '退出专注模式' : '进入专注模式'} aria-pressed={focused} onClick={() => setFocused(!focused)}>{focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-        <ActionButton className="save" busy={saving} busyLabel="保存中…" success={saved} successLabel="已保存" disabled={!editor || !dirty} onClick={save} icon={<Save size={15} />}>保存新版本</ActionButton>
+        <ActionButton className="save" busy={saving} busyLabel="保存中…" success={saved} successLabel="已保存"
+          failed={!!saveError} title={saveError || undefined} aria-describedby={saveError ? 'editor-save-error' : undefined}
+          disabled={!editor || !!recovery || !dirty} onClick={save} icon={<Save size={15} />}>保存新版本</ActionButton>
       </div>
     </div>
     {showAppearance && <div className="editor-appearance"><ReadingPreferences preview={false} /></div>}
     {recovery && <div className="recovery-notice" role="status"><p>发现未保存的临时修改。</p><button className="ghost" onClick={restore}>恢复临时修改</button><button className="text-button" onClick={() => { removeRecovery(); setRecovery(null); setFeedback('已保留服务器上的版本。') }}>使用已保存版本</button></div>}
-    {feedback && <p className="message editor-feedback" role="status">{feedback}</p>}
     <input aria-label="文章标题" disabled={saving || !!recovery} className="editor-title" value={draftTitle} onChange={(e) => { titleRef.current = e.target.value; setDraftTitle(e.target.value); if (editor) track(editor.getHTML(), editor.getText()) }} />
     <EditorContent editor={editor} className="editor-content" />
     <footer className="editor-status"><span>{count} 字 · 约 {Math.max(1, Math.ceil(count / 400))} 分钟阅读</span><span>{saving ? '正在保存…' : dirty ? '有未保存的修改' : '已与保存版本同步'}</span><div><button className="text-button" disabled={!editor} onClick={() => void copyText()}><Copy size={14} />复制全文</button><button className="text-button" disabled={!editor} onClick={download}><Download size={14} />导出 Markdown</button></div></footer>
+    {saveError && <p id="editor-save-error" className="error-banner editor-feedback" role="alert">{saveError}</p>}
+    {feedback && <p className="message editor-feedback" role="status">{feedback}</p>}
     {dirty && recoveryState && <p className="editor-recovery-status">{recoveryState}</p>}
   </div>
 }

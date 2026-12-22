@@ -1,18 +1,15 @@
 import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-const changed = 'chaoshi-preference-change'
+const changed = 'zili-preference-change'
 export function useStoredState<T>(key: string, initial: T, validate: (value: unknown) => T) {
-  const [value, setValue] = useState<T>(() => {
+  const read = useCallback(() => {
     try { return validate(JSON.parse(localStorage.getItem(key) ?? 'null')) }
     catch { return initial }
-  })
+  }, [key, initial, validate])
+  const [value, setValue] = useState<T>(read)
   const current = useRef(value)
   useEffect(() => {
-    const read = () => {
-      try { return validate(JSON.parse(localStorage.getItem(key) ?? 'null')) }
-      catch { return initial }
-    }
     const sync = (event: Event) => {
       if (event instanceof StorageEvent && event.key !== key && event.key !== null) return
       if (event instanceof CustomEvent && event.detail.key !== key) return
@@ -22,7 +19,7 @@ export function useStoredState<T>(key: string, initial: T, validate: (value: unk
     window.addEventListener('storage', sync)
     window.addEventListener(changed, sync)
     return () => { window.removeEventListener('storage', sync); window.removeEventListener(changed, sync) }
-  }, [key, initial, validate])
+  }, [key, read])
   const update = useCallback((next: T | ((old: T) => T)) => {
     const result = typeof next === 'function' ? (next as (old: T) => T)(current.current) : next
     current.current = result; setValue(result)
@@ -52,6 +49,7 @@ export function normalizePreferences(value: unknown): Preferences {
 export const preferenceKey = 'chaoshi-yuji.preferences.v1'
 export function usePreferences() { return useStoredState(preferenceKey, defaults, normalizePreferences) }
 export const stringIds = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 1000) : []
+export const booleanValue = (value: unknown) => value === true
 export const stringValue = (value: unknown) => typeof value === 'string' ? value : ''
 
 export function paperStyle(p: Preferences): CSSProperties {

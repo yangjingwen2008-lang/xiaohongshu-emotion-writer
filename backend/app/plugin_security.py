@@ -1,4 +1,3 @@
-import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -10,7 +9,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import ROOT_DIR, settings
+from .config import DESKTOP_BUNDLE, ROOT_DIR, settings
+from .fingerprints import canonical_hash
 from .models import PluginRegistryVersion, PluginSecurityAssessment
 
 
@@ -130,15 +130,15 @@ def _manifest_payload(manifest: PluginManifest | dict[str, Any]) -> dict[str, An
 
 
 def manifest_hash(manifest: PluginManifest | dict[str, Any]) -> str:
-    payload = _manifest_payload(manifest)
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return canonical_hash(_manifest_payload(manifest))
 
 
 def load_builtin_manifests() -> list[PluginManifest]:
-    manifests: list[PluginManifest] = []
-    for path in sorted(MANIFEST_DIR.glob("*.json")):
-        manifests.append(PluginManifest.model_validate_json(path.read_text(encoding="utf-8")))
+    if DESKTOP_BUNDLE:
+        from _rain_catalog import manifest_texts
+    else:
+        manifest_texts = [path.read_text(encoding="utf-8") for path in sorted(MANIFEST_DIR.glob("*.json"))]
+    manifests = [PluginManifest.model_validate_json(text) for text in manifest_texts]
     if not manifests:
         raise PluginSecurityError("No built-in plugin manifests were found")
     ids = [item.plugin_id for item in manifests]
@@ -404,7 +404,7 @@ async def inspect_github_repository(payload: GitHubInspectRequest) -> dict[str, 
     owner, repo = parts
     base = f"https://api.github.com/repos/{quote(owner)}/{quote(repo)}"
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-               "User-Agent": "chaoshi-yuji-plugin-security-review"}
+               "User-Agent": "zili-hangjian-plugin-security-review"}
     async with httpx.AsyncClient(timeout=15, follow_redirects=False, headers=headers) as client:
         repository, license_response, commit_response = await _github_requests(
             client, base, payload.pinned_ref

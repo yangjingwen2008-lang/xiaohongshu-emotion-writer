@@ -1,4 +1,3 @@
-import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -6,8 +5,10 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, selectinload
 
+from .fingerprints import canonical_hash
 from .models import CommentRecord, CommentReplySuggestion, Publication
 from .prompt_registry import get_prompt
 from .providers import LLMProvider, ProviderError, record_usage
@@ -19,13 +20,7 @@ class CommentError(RuntimeError):
 
 
 def _comment_hash(author_label: str | None, text: str) -> str:
-    normalized = json.dumps(
-        {"author_label": author_label or "", "text": text},
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    return canonical_hash({"author_label": author_label or "", "text": text})
 
 
 def save_comments(
@@ -46,44 +41,38 @@ def save_comments(
         raise CommentError("发布记录不存在")
     if not comments or len(comments) > 50:
         raise CommentError("每次需要保存 1 至 50 条评论")
-    saved: list[CommentRecord] = []
-    seen: set[str] = set()
+    batch: dict[str, dict] = {}
     for item in comments:
         text = re.sub(r"\s+", " ", item.text).strip()
         author = re.sub(r"\s+", " ", item.author_label or "").strip() or None
         if not text:
             continue
         content_hash = _comment_hash(author, text)
-        if content_hash in seen:
-            continue
-        seen.add(content_hash)
-        existing = db.scalar(
-            select(CommentRecord).where(
-                CommentRecord.publication_id == publication_id,
-                CommentRecord.content_hash == content_hash,
-            )
-        )
-        if existing:
-            saved.append(existing)
-            continue
-        row = CommentRecord(
-            publication_id=publication_id,
-            source_type=source_type,
-            source_ocr_run_id=source_ocr_run_id,
-            author_label=author,
-            comment_text=text,
-            content_hash=content_hash,
-        )
-        db.add(row)
-        db.flush()
-        saved.append(row)
-    if not saved:
+        batch[content_hash] = {
+            "publication_id": publication_id,
+            "source_type": source_type,
+            "source_ocr_run_id": source_ocr_run_id,
+            "author_label": author,
+            "comment_text": text,
+            "content_hash": content_hash,
+        }
+    if not batch:
         raise CommentError("没有可保存的有效评论")
+
+    # Concurrent paste and OCR confirmations must keep the first source and its replies.
+    statement = insert(CommentRecord.__table__).on_conflict_do_nothing(
+        index_elements=[CommentRecord.publication_id, CommentRecord.content_hash],
+    )
+    db.execute(statement, list(batch.values()))
+    query = select(CommentRecord).where(
+        CommentRecord.publication_id == publication_id,
+        CommentRecord.content_hash.in_(batch.keys()),
+    )
     if commit:
         db.commit()
-        for row in saved:
-            db.refresh(row)
-    return saved
+        query = query.options(selectinload(CommentRecord.reply_suggestions)).execution_options(populate_existing=True)
+    by_hash = {row.content_hash: row for row in db.scalars(query)}
+    return [by_hash[key] for key in batch]
 
 
 def list_comments(db: Session, publication_id: str) -> list[CommentRecord]:
@@ -110,19 +99,13 @@ def delete_comment(db: Session, comment_id: str, confirm: bool) -> None:
 
 
 def _reply_input_hash(prompt_version: str, publication: Publication, comment: CommentRecord) -> str:
-    value = json.dumps(
-        {
-            "prompt_version": prompt_version,
-            "article_title": publication.final_title,
-            "comment_id": comment.id,
-            "author_label": comment.author_label,
-            "comment_text": comment.comment_text,
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return canonical_hash({
+        "prompt_version": prompt_version,
+        "article_title": publication.final_title,
+        "comment_id": comment.id,
+        "author_label": comment.author_label,
+        "comment_text": comment.comment_text,
+    })
 
 
 def _validate_reply(reply: CommentReplyPayload) -> None:
