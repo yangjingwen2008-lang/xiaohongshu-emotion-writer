@@ -289,9 +289,11 @@ class PublicTrendSourceProvider:
         completed = 0
         error = None
         today = self.now.astimezone(CHINA_TIME).date()
+        # Windows strftime may reject Chinese literals under a non-Chinese locale.
+        date_label = f"{today.year:04d}年{today.month:02d}月{today.day:02d}日"
         for section in self.sections:
             query = (deepseek_trend_query(section, platform, today) if platform else
-                     f"{today:%Y年%m月%d日} {section} {SECTIONS[section]} 今日热搜 热议话题")
+                     f"{date_label} {section} {SECTIONS[section]} 今日热搜 热议话题")
             try:
                 response = await engine.search(query, max_results=5)
             except ProviderError as exc:

@@ -108,9 +108,12 @@ async def test_tavily_trend_provider_uses_three_queries_and_deduplicates_urls():
             )
 
     search = FakeSearch()
-    result = await TavilyTrendSourceProvider(search).collect()
+    # Midnight on January 1 in China, still December 31 in UTC.
+    now = datetime(2025, 12, 31, 16, 0, tzinfo=timezone.utc)
+    result = await TavilyTrendSourceProvider(search, now=now).collect()
 
     assert len(search.queries) == 3
+    assert all(query.startswith("2026年01月01日 ") for query in search.queries)
     assert result.query_count == 3 and result.usage_credits == 3
     assert len(result.evidence) == 1
     assert result.evidence[0].platform == "知乎"
